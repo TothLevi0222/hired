@@ -39,7 +39,7 @@ if errorlevel 1 (
 rem Ha a szerver mar fut, csak a bongeszot nyitjuk meg.
 powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) { exit 1 }"
 if errorlevel 1 (
-    start "" http://localhost:8000
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0open_hired.ps1"
     exit /b
 )
 
@@ -50,10 +50,11 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem A hatterben megvarjuk, amig a szerver valaszol, es akkor nyitjuk meg a bongeszot.
-start "" /min powershell -NoProfile -WindowStyle Hidden -Command "for ($i = 0; $i -lt 120; $i++) { try { Invoke-WebRequest http://localhost:8000/api/config -UseBasicParsing | Out-Null; Start-Process http://localhost:8000; break } catch { Start-Sleep -Milliseconds 500 } }"
+rem A hatterben megvarjuk, amig a szerver valaszol, es akkor nyitjuk meg a feluletet
+rem kulon alkalmazasablakban (cimsor nelkul), lasd open_hired.ps1.
+start "" /min powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0open_hired.ps1" -WaitForServer
 
-echo HIRED indul... A felulet: http://localhost:8000
+echo HIRED indul... A felulet: http://hired.localhost:8000
 echo Leallitas: zard be ezt az ablakot, vagy nyomj Ctrl+C-t.
 echo.
 uv run python -m uvicorn hired.server:app --port 8000

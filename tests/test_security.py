@@ -55,6 +55,7 @@ def test_unknown_host_header_is_rejected(client):
     """S3 – DNS-rebinding: idegen Host fejléccel a szerver nem válaszol."""
     assert client.get("/api/config", headers={"host": "evil.example"}).status_code == 400
     assert client.get("/api/config", headers={"host": "localhost:8000"}).status_code == 200
+    assert client.get("/api/config", headers={"host": "hired.localhost:8000"}).status_code == 200
 
 
 def test_oversized_inputs_are_rejected(client):

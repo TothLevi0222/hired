@@ -34,7 +34,7 @@ OMNIROUTE_MAX_TOKENS = int(os.getenv("OMNIROUTE_MAX_TOKENS", "8000"))
 # A HIRED csak ezeken a host-neveken válaszol (DNS-rebinding ellen). Vesszővel elválasztva.
 ALLOWED_HOSTS = [
     host.strip()
-    for host in os.getenv("HIRED_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1],testserver").split(",")
+    for host in os.getenv("HIRED_ALLOWED_HOSTS", "localhost,hired.localhost,127.0.0.1,[::1],testserver").split(",")
     if host.strip()
 ]
 
