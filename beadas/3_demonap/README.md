@@ -4,7 +4,7 @@
 
 **Pull request (PTE0.4):** [PR-hivatkozás] a project-noemi/agents repóban
 
-Mellékletek: a bemutató diái (`HIRED_demonap.pptx`) és a végleges dokumentáció (`2_biztonsagi_audit_es_dokumentacio.md`: telepítés, használat, korlátok, biztonsági audit).
+Mellékletek: a bemutató diái (`HIRED_demonap.pptx`) és a végleges dokumentáció (`biztonsagi_audit_es_dokumentacio.md`: telepítés, használat, korlátok, biztonsági audit).
 
 ---
 

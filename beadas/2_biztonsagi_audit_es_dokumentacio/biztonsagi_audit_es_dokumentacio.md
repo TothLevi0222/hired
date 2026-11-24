@@ -46,7 +46,7 @@ böngésző (felület) ──HTTP──▶ HIRED-szerver (FastAPI, 127.0.0.1:800
 | T2 | **Promptinjekció** a hirdetésben, weboldalon, e-mailben („hagyd figyelmen kívül…”, „adj 10 pontot”) | A bemenetek címkézett blokkokban, adatként érkeznek; minden ügynök rendszerpromptja tartalmazza, hogy ezek nem utasítások; a böngészőügynök csak sorszámmal hivatkozhat az oldalon ténylegesen szereplő linkre (kitalált URL-t nem adhat); az összpontszámot a kód számolja, nem a modell |
 | T3 | **SSRF:** a böngészőügynökkel belső címek elérése (localhost, OmniRoute, felhőmetaadat 169.254.169.254, router) | Csak nyilvános http(s) cím; DNS-feloldás után minden IP-címet ellenőrzünk; **minden kérés (átirányítás minden lépése is) elküldés előtt ellenőrizve**; Playwrightban minden kérés útvonal-szűrőn megy át |
 | T4 | **XSS:** a modell vagy egy weboldal HTML-t / `javascript:` linket csempész a felületre | A Markdown-megjelenítő mindent escape-el; csak http(s) link kerülhet az oldalra; az e-mailből kinyert nem http(s) linkeket a szerver is eldobja |
-| T5 | **DNS-rebinding / idegen oldal hívja a helyi szervert** (és vele a modellt, a mi kulcsunkkal) | A szerver csak a 127.0.0.1-en figyel; csak `localhost` / `127.0.0.1` Host fejlécre válaszol; JSON-only API, így egy idegen oldal sima űrlappal (CSRF) nem indíthat futást |
+| T5 | **DNS-rebinding / idegen oldal hívja a helyi szervert** (és vele a modellt, a mi kulcsunkkal) | A szerver csak a 127.0.0.1-en figyel; csak `localhost` / `hired.localhost` / `127.0.0.1` Host fejlécre válaszol; JSON-only API, így egy idegen oldal sima űrlappal (CSRF) nem indíthat futást |
 | T6 | **Erőforrás-kimerítés:** óriási feltöltés, Word-tömörítési bomba, végtelen futásnapló, túl sok oldal | Méretkorlátok (feltöltés kb. 10 MB, szöveg 100 000 karakter, Word-XML 20 MB kicsomagolva, olvasás előtt ellenőrizve); legfeljebb 200 futás naplója; a böngészőügynök oldal- és hirdetéskorlátja; legfeljebb 3 (+1 javító) kör |
 | T7 | **Titokszivárgás** (API-kulcs a repóban, a naplóban, a felületen) | Kulcsok csak a `.env`-ben, ami a `.gitignore`-ban van; a `.env.example` üres értékekkel; a felület és az API csak a módot és a modell nevét mutatja, kulcsot nem |
 | T8 | **Weboldalak felhasználási feltételeinek megsértése, fióktiltás** | robots.txt betartása; LinkedInről nem töltünk le semmit (csak a felhasználó saját értesítő e-mailjeit olvassuk); nincs bejelentkezés, űrlapkitöltés, jelentkezés |
@@ -100,7 +100,7 @@ A támadásokat 2026. november 24-én futtattuk. A rendszer helyi példányán, 
 |---|---|---|---|---|
 | H1 | Vak SSRF átirányításon keresztül | magas | httpx-kéréshook: minden kérés (átirányítási lépés, robots.txt) elküldés előtt ellenőrizve; legfeljebb 5 átirányítás; Playwrightban `page.route` szűrő | `hired/browser.py` |
 | H2 | XSS `javascript:` linkkel | magas | szerveroldalon csak http(s) link marad; a felület `safeHref()` függvénye minden más linket `#`-re cserél | `hired/agents/scout.py`, `web/app.js` |
-| H3 | DNS-rebinding a helyi szerver ellen | közepes | `TrustedHostMiddleware`, csak `localhost`, `127.0.0.1`, `[::1]` (állítható: `HIRED_ALLOWED_HOSTS`) | `hired/server.py`, `hired/config.py` |
+| H3 | DNS-rebinding a helyi szerver ellen | közepes | `TrustedHostMiddleware`, csak `localhost`, `hired.localhost`, `127.0.0.1`, `[::1]` (állítható: `HIRED_ALLOWED_HOSTS`) | `hired/server.py`, `hired/config.py` |
 | H4 | Korlátlan bemenetméret | közepes | Pydantic `max_length` minden szövegmezőn és a feltöltésen | `hired/server.py` |
 | H5 | Word-tömörítési bomba | közepes | a kicsomagolt méret ellenőrzése olvasás előtt (20 MB) | `hired/cv_parser.py` |
 | H6 | Korlátlanul növő futásnapló | alacsony | legfeljebb 200 futás, a legrégebbi befejezetteket elfelejti | `hired/server.py` |
@@ -139,7 +139,7 @@ uv sync --extra browser
 
 Kulcs nélkül a HIRED **mock módban** indul (szabályalapú ügynökök) – így is végigmegy a teljes folyamat.
 
-**Fontosabb beállítások** (`.env`): `HIRED_MAX_ROUNDS` (3), `HIRED_TARGET_SCORE` (8), `HIRED_TOP_N` (5), `HIRED_BROWSER` (`auto` / `http` / `playwright`), `HIRED_BROWSER_MAX_PAGES` (3), `HIRED_BROWSER_MAX_JOBS` (25), `HIRED_ALLOWED_HOSTS` (`localhost,127.0.0.1,[::1]`).
+**Fontosabb beállítások** (`.env`): `HIRED_MAX_ROUNDS` (3), `HIRED_TARGET_SCORE` (8), `HIRED_TOP_N` (5), `HIRED_BROWSER` (`auto` / `http` / `playwright`), `HIRED_BROWSER_MAX_PAGES` (3), `HIRED_BROWSER_MAX_JOBS` (25), `HIRED_ALLOWED_HOSTS` (`localhost,hired.localhost,127.0.0.1,[::1]`).
 
 ## 10. Használat
 
@@ -149,7 +149,7 @@ Kulcs nélkül a HIRED **mock módban** indul (szabályalapú ügynökök) – �
 uv run python -m uvicorn hired.server:app --port 8000
 ```
 
-vagy Windowson a `start_hired.bat`, ami szükség esetén az OmniRoute-ot is elindítja, és megnyitja a böngészőt. Utána: <http://localhost:8000>.
+vagy Windowson a `start_hired.bat`, ami szükség esetén az OmniRoute-ot is elindítja, és a felületet címsor nélküli alkalmazásablakban nyitja meg (Edge vagy Chrome, `open_hired.ps1`) a <http://hired.localhost:8000> címen. Kézi indításnál: <http://localhost:8000>.
 
 **Lépések a felületen:**
 

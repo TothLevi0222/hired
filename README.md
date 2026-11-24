@@ -16,7 +16,7 @@ uv sync
 uv run python -m uvicorn hired.server:app --reload
 ```
 
-Utána: <http://localhost:8000>
+Utána: <http://localhost:8000> (vagy <http://hired.localhost:8000> – a Chrome és az Edge ezt is a saját gépre irányítja)
 
 A böngészőügynökhöz (JavaScripttel renderelt karrieroldalak) opcionálisan Playwright:
 
@@ -42,7 +42,7 @@ A `.env` fájl (benne a kulcsokkal) **nem kerül fel a GitHubra**, ezért egy fr
    - **Közvetlenül Claude:** `ANTHROPIC_API_KEY=…` a `.env`-be – ehhez nem kell OmniRoute.
 3. **Indítás Windowson:** `start_hired.bat` (érdemes asztali parancsikont csinálni rá, ikon: `web/assets/hired.ico`). Az indító:
    - ha a `.env` az OmniRoute-ot használja és az nem fut, elindítja egy külön „OmniRoute” ablakban, és megvárja (ha nincs telepítve, ezt kiírja, és elmondja, mi a teendő);
-   - elindítja a HIRED-et, és megnyitja a böngészőt; a HIRED induláskor „bemelegíti” az OmniRoute-ot, mert annak az indulás utáni első kérése kb. egy percig beragad.
+   - elindítja a HIRED-et, és a felületet címsor nélküli, külön alkalmazásablakban nyitja meg (Edge vagy Chrome `--app` módja, `open_hired.ps1`; ha egyik sincs, a sima böngészőben); a HIRED induláskor „bemelegíti” az OmniRoute-ot, mert annak az indulás utáni első kérése kb. egy percig beragad.
 
 Mindkét ablakot (HIRED és OmniRoute) hagyd nyitva, amíg használod.
 
@@ -73,15 +73,16 @@ hired/
     critic.py          HR-kritikus – szempontonkénti 1–10 pont
   rubrics.py         a kritikus szempontrendszere szintenként
   models.py          az ügynökök közti adatszerkezetek (= a modell kimeneti sémái)
-  llm.py             közös LLM-réteg (OmniRoute / Claude)
+  llm.py             közös LLM-réteg (OmniRoute / Claude), promptinjekció elleni szabály minden ügynöknél
   mock_llm.py        szabályalapú helyettesítő ügynökök
   sources.py         honnan jönnek az értesítő e-mailek (demó-postafiók / Gmail MCP)
-  browser.py         oldal megnyitása (Playwright vagy HTTP), pillanatkép, URL- és robots.txt-védelem
+  browser.py         oldal megnyitása (Playwright vagy HTTP), pillanatkép; SSRF-védelem (minden kérés és átirányítás ellenőrzése), robots.txt
   cv_parser.py       önéletrajz beolvasása; PDF (kéthasábos is) és Word (.docx) → Markdown
-  server.py          FastAPI: REST + élő eseményfolyam (SSE)
+  server.py          FastAPI: REST + élő eseményfolyam (SSE), méretkorlátok, Host-ellenőrzés
 web/                 a felület (sima HTML/CSS/JS, build nélkül)
-data/demo/           két kitalált önéletrajz, demó-postafiók, elmentett hirdetések
-tests/               a teljes folyamat mock módban + a végpontok
+data/demo/           tíz kitalált önéletrajz (informatika, egészségügy, mérnöki, szakmunka, kereskedelem, pénzügy, oktatás), demó-postafiók, elmentett hirdetések
+tests/               92 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
+beadas/              a kurzus leadandó anyagai, leadásonként egy mappában
 ```
 
 A folyamat: **állásfelderítő → hirdetéselemző → illesztő** egyszer fut, utána **író → tényellenőr → HR-kritikus** hurokban, legfeljebb 3 körig, vagy amíg az összpontszám el nem éri a 8-at. Az összpontszámot a kód számolja a szempontok átlagából, nem a modell.
@@ -94,7 +95,7 @@ A „2 Álláshirdetés” panelen:
 - **Szűrők a keresés előtt:** megye vagy Budapest, település, munkavégzés (bejárós / online / mindkettő) és heti óraszám (teljes 40 óra / részmunkaidő 20–30 óra). A megyét, a távmunkát/hibridet és a munkaidőt a Profession.hu maga szűri; a települést és a bejárós munkát a böngészőügynök a találati listán (a település egyezését kódszinten is ellenőrizzük). Karrieroldalaknál minden szűrőt az ügynök alkalmaz.
 - **Oldal átnézése:** bármilyen találati oldal vagy egy cég karrieroldala (Greenhouse, Lever, Workable, saját oldal…) címe.
 
-Úgy dolgozik, mint egy böngészőügynök: megnyitja az oldalt, a modell megkapja a pillanatképét (cím, látható szöveg, **számozott linkek**), és eldönti, melyik link hirdetés, illetve merre menjen tovább (következő oldal, „Nyitott pozíciók”). A modell csak létező link sorszámára hivatkozhat, így kitalált webcím nem kerülhet a listába. A lépések élőben látszanak a felületen. Utána az illesztő gyors pontozással kiválasztja a legjobb hármat; az „Ezt választom” gombra az ügynök megnyitja a hirdetést, kiolvassa a tiszta szövegét, és onnan a megszokott folyamat jön: elemzés → illesztés → a feltöltött önéletrajz igazítása.
+Úgy dolgozik, mint egy böngészőügynök: megnyitja az oldalt, a modell megkapja a pillanatképét (cím, látható szöveg, **számozott linkek**), és eldönti, melyik link hirdetés, illetve merre menjen tovább (következő oldal, „Nyitott pozíciók”). A modell csak létező link sorszámára hivatkozhat, így kitalált webcím nem kerülhet a listába. A lépések élőben látszanak a felületen. Utána az illesztő gyors pontozással kiválasztja a legjobb ötöt (a számuk a `HIRED_TOP_N` változóval állítható); az „Ezt választom” gombra az ügynök megnyitja a hirdetést, kiolvassa a tiszta szövegét, és onnan a megszokott folyamat jön: elemzés → illesztés → a feltöltött önéletrajz igazítása.
 
 Korlátok, szándékosan:
 
@@ -133,6 +134,19 @@ A felületen minden törlés, kihagyás és visszatétel indoklással látszik. 
 
 Futás közben a lap magától az éppen készülő részhez görget (az „Automatikus görgetés” kapcsolóval kikapcsolható), alul pedig egy állapotsáv mutatja, melyik ügynök dolgozik és hol tart a pontszám. Mock módban az ügynökök gyorsak, ezért a lap hamar továbbgörget – ha az illesztési táblánál időzni szeretnétek, kapcsoljátok ki a görgetést, vagy növeljétek a `HIRED_MOCK_DELAY` értékét.
 
+## Biztonság
+
+A rendszert biztonsági auditnak vetettük alá: 13 támadást próbáltunk ki (SSRF, XSS, DNS-rebinding, CSRF, tömörítési bomba, promptinjekció stb.), a javítás előtt sikeres 6-ot javítottuk, és mindegyikre regressziós teszt került a `tests/test_security.py`-ba. Röviden:
+
+- a böngészőügynök csak nyilvános http(s) címet nyit meg, és minden kérést (az átirányítás minden lépését is) elküldés előtt ellenőriz;
+- a felületre csak http(s) link kerülhet, a modell kimenetét a megjelenítő escape-eli;
+- a szerver csak a 127.0.0.1-en figyel, és csak `localhost` / `hired.localhost` / `127.0.0.1` Host fejlécre válaszol (`HIRED_ALLOWED_HOSTS`);
+- méretkorlátok a feltöltésre, a szövegekre és a Word-fájlok kicsomagolt méretére;
+- minden ügynök rendszerpromptja kimondja, hogy a bemenet (hirdetés, weboldal, e-mail) adat, nem utasítás;
+- kulcsok csak a `.env`-ben, ami nincs a repóban.
+
+A részletek: [beadas/2_biztonsagi_audit_es_dokumentacio/biztonsagi_audit_es_dokumentacio.md](beadas/2_biztonsagi_audit_es_dokumentacio/biztonsagi_audit_es_dokumentacio.md).
+
 ## Nyitott kérdések
 
 - **Gmail MCP:** a terv szerint az állásfelderítő a valódi postafiókból olvas MCP-n keresztül. Most csak a demó-postafiók (`data/demo/inbox/*.eml`) van bekötve; a `GmailMcpInbox` a `sources.py`-ban üres váz. El kell dönteni, melyik Gmail MCP-szervert használjuk, és hogyan megy a hitelesítés.
@@ -143,6 +157,6 @@ Futás közben a lap magától az éppen készülő részhez görget (az „Auto
 
 ## Javasolt munkamegosztás (3 fő)
 
-1. **Ügynökök és promptok** – éles mód kipróbálása, a promptok és a szempontrendszer hangolása a két demó-önéletrajzon; hogy a pontszám tényleg nőjön körről körre.
+1. **Ügynökök és promptok** – éles mód kipróbálása, a promptok és a szempontrendszer hangolása a demó-önéletrajzokon; hogy a pontszám tényleg nőjön körről körre.
 2. **Állásfelderítés és bemenet** – Gmail MCP-forrás, a demó-postafiók beállítása, PDF-önéletrajzok kezelése.
 3. **Felület, demó és prezentáció** – a webes felület csiszolása, letöltés, a demó-forgatókönyv begyakorlása, diák.
