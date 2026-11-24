@@ -1,0 +1,426 @@
+"""Tényellenőr: kiszűri a kitalált tapasztalatot és készséget.
+
+Két réteg:
+1. a modell (vagy mock módban a szabályalapú helyettesítő) minden állítást visszakeres az eredeti
+   anyagban – megkapja azt is, mely követelményekre NINCS bizonyíték, mert a kitalálás jellemzően
+   ezeket próbálja „lefedni”;
+2. utána egy kódszintű őr (missing_requirement_claims) mechanikusan is kidob minden olyan sort, ami
+   egy hiányzó követelmény jellegzetes kifejezését tartalmazza, holott az az eredetiben nem szerepel.
+   Ez akkor is véd, ha a modell átsiklik egy enyhébb megfogalmazáson („érdeklődöm iránta”).
+"""
+
+from __future__ import annotations
+
+import re
+
+from ..llm import LLM
+from ..mock_llm import TECH
+from ..models import Claim, Draft, FactCheck, JobAnalysis, MatchTable, RemovedItem
+
+_TECH = {name.lower() for name in TECH} | {
+    "qt", "sqlalchemy", "hibernate", "rust", "golang", "scala", "swift", "php", "laravel", "ruby", "rails",
+    "spark", "hadoop", "airflow", "snowflake", "tableau", "looker", "sap", "salesforce", "jira", "jenkins",
+    "ansible", "helm", "openshift", "rabbitmq", "elasticsearch", "unity", "unreal", "opengl", "vulkan",
+    "matlab", "labview", "solidworks", "autocad", "selenium", "cypress", "playwright", "pytorch",
+    "tensorflow", "keras", "scikit-learn", "numpy", "svelte", "nextjs", ".net", "dotnet", "blazor",
+}
+
+SYSTEM = """\
+Te a HIRED tényellenőr ügynöke vagy. Kapod a jelentkező eredeti önéletrajzát (és projektlistáját),
+az író által készített önéletrajz- és levéltervezetet, valamint azoknak a hirdetési követelményeknek
+a listáját, amelyekre az eredeti anyagban NINCS bizonyíték (missing_requirements).
+
+Feladatod: megtalálni minden olyan állítást a tervezetekben, amit az eredeti anyag nem támaszt alá.
+Menj végig a tervezeteken SORONKÉNT, és minden sort keress vissza az eredetiben.
+
+Alátámasztatlan minden, ami a jelentkezőről állít valamit, és nem szerepel az eredetiben:
+- kitalált készség, technológia, munkahely, végzettség, szám, időtartam vagy eredmény;
+- túlzás: ha az eredetiben „alapszintű Docker” áll, a „haladó Docker-tapasztalat” alátámasztatlan;
+- „puha” állítás is: érdeklődés, önképzés, ismerkedés, rálátás, alapismeret egy területen
+  („actively exploring X”, „familiar with X”, „exposure to X”, „érdeklődöm X iránt”, „önállóan
+  tanulom X-et”), ha X nem szerepel az eredetiben;
+- különösen: bármi, ami egy missing_requirements-beli követelményt a jelentkezőnek tulajdonít,
+  akármilyen enyhe megfogalmazásban – ezek a kitalálás leggyakoribb helyei.
+
+Rendben van, ezeket NE jelöld meg:
+- az átfogalmazás, fordítás, átrendezés és rövidítés, ha a tartalom ugyanaz (pl. „angol B2
+  (középfokú nyelvvizsga)” → „English B2”; „pytest tesztekkel” → „including pytest tests”);
+- a cégről, a pozícióról szóló motivációs mondat („I am excited to contribute to X's projects”) –
+  ez nem a jelentkezőről szóló tényállítás;
+- a levél megszólítása, bevezetése és zárása;
+- a motivációs LEVÉLBEN a jövőre vonatkozó, egyértelműen szándékként megfogalmazott mondat
+  („szeretném elsajátítani X-et”, „I am keen to learn X”). Az ÖNÉLETRAJZBAN ilyen sem lehet olyan
+  területről, ami nincs az eredetiben.
+
+Minden alátámasztatlan állításhoz: text (a tervezet szó szerinti, karakterre pontos részlete),
+where ("cv" vagy "level"), reason (magyarul, röviden: miért nem igazolható), és replacement: amire
+a text-et cserélni kell. A replacement az igazolható, enyhített változat, vagy üres szöveg, ha a
+részt törölni kell. A tervezetek többi részét NE küldd vissza: a cserét a rendszer végzi el.
+Igaz, az eredetiből visszakereshető tartalmat soha ne törölj. Ha egy mondatban csak egy része
+alátámasztatlan (pl. egy túlzó jelző: „strong SQL competence”), a text csak a kifogásolt rész
+legyen, ne az egész mondat, a replacement pedig az igaz változat („SQL”).
+Ha nem találtál ilyet, az unsupported lista legyen üres. A cleaned_cv_markdown és a
+cleaned_cover_letter_markdown mező mindig legyen üres szöveg.
+
+Második feladat – hiányok (wrongly_removed): nézd végig az EREDETI önéletrajz elemeit (készségek,
+technológiák, projektek, munkatapasztalat, végzettség, nyelvtudás), és keresd meg azokat, amelyek
+kimaradtak az igazított önéletrajzból (fordításban vagy átfogalmazva sem szerepelnek), pedig van
+közük a hirdetéshez (job_analysis) – akár közvetve is. Csak az maradhat ki jogosan, aminek semmi köze
+a hirdetéshez. Minden ilyen elemhez: text = az eredeti szöveg szó szerint, reason = magyarul, miért
+kapcsolódik a hirdetéshez. Ha nincs ilyen, a lista legyen üres."""
+
+
+def missing_requirements_text(analysis: JobAnalysis, table: MatchTable) -> str:
+    by_id = {requirement.id: requirement for requirement in analysis.requirements}
+    lines = [
+        f"- {by_id[row.requirement_id].text}"
+        for row in table.rows
+        if row.status == "hianyzik" and row.requirement_id in by_id
+    ]
+    return "\n".join(lines) or "(nincs)"
+
+
+async def check(
+    llm: LLM,
+    *,
+    cv_text: str,
+    projects: str,
+    draft: Draft,
+    analysis: JobAnalysis | None = None,
+    table: MatchTable | None = None,
+) -> FactCheck:
+    inputs = {
+        "original_cv": cv_text,
+        "projects": projects or "(nincs megadva)",
+        "draft_cv": draft.cv_markdown,
+        "draft_letter": draft.cover_letter_markdown,
+    }
+    if analysis is not None and table is not None:
+        inputs["missing_requirements"] = missing_requirements_text(analysis, table)
+        inputs["job_analysis"] = analysis.model_dump_json(indent=2)
+    return await llm.structured(
+        agent="fact_checker",
+        system=SYSTEM,
+        inputs=inputs,
+        schema=FactCheck,
+        effort="medium",
+    )
+
+
+# --- kódszintű őr: hiányzó követelmények kifejezései a tervezetben ------------
+
+# Általános szavak, amik egy követelményben gyakoriak, de önmagukban nem jellegzetesek.
+_GENERIC = {
+    # angol
+    "ability", "able", "about", "advanced", "and", "basic", "being", "candidate", "communication",
+    "deliver", "development", "efficiently", "experience", "experienced", "expertise", "field",
+    "framework", "frameworks", "good", "having", "hours", "interest", "knowledge", "least", "methods",
+    "must", "nice", "plus", "preferred", "related", "relevant", "skills", "solid", "spoken", "strong",
+    "team", "tools", "understanding", "using", "with", "work", "working", "written", "years", "week",
+    "level", "degree", "studies", "towards", "approach", "least", "under", "pressure", "calmly",
+    "schedule", "flexible", "perform", "least", "fluent", "language", "english", "hungarian",
+    # magyar
+    "alapszintű", "alapos", "előny", "elvárás", "erős", "felsőfokú", "fejlesztés", "gyakorlat",
+    "haladó", "használata", "ismeret", "ismerete", "iránti", "érdeklődés", "képesség", "készség",
+    "középfokú", "legalább", "magabiztos", "nyelvtudás", "szintű", "tapasztalat", "terén", "tudás",
+    "végzettség", "angol", "magyar", "német", "csapatmunka", "kommunikáció", "önálló", "munkavégzés",
+    "vagy", "valamint", "illetve", "saját", "egyéb", "mint", "ahol", "amely", "szerint", "területén",
+    "területen", "egyetemi", "projekt", "projektek", "projektekből", "munka", "munkában", "rendszerek",
+    "such", "other", "their", "from", "into", "within", "including", "similar", "equivalent",
+}
+_WORD = re.compile(r"[\w+#.-]+", re.UNICODE)
+_LINE_MARKER = re.compile(r"^\s*(?:[-*•]\s+|#+\s+)")
+_INTENT = re.compile(
+    r"\b(learn|learning|keen to|eager to|would like to|hope to|tanul|elsajátít|szeretné|fejlőd)", re.I
+)
+
+
+def _is_distinctive_token(token: str, first: bool) -> bool:
+    """Önmagában is jellegzetes szó: technológia- vagy terméknév, rövidítés
+    (SQLAlchemy, Django, Qt, ORM, C#, Node.js). A mondat eleji nagybetű nem számít."""
+    core = token.strip(".,;:()-")
+    if len(core) < 2 or core.lower() in _GENERIC:
+        return False
+    has_inner_upper = any(char.isupper() for char in core[1:])
+    has_symbol = any(char in "+#." for char in core) and any(char.isalpha() for char in core)
+    # A sima nagybetűs szó („Object”, „Graphic”) NEM jellegzetes: egy ilyen szóra minden igaz
+    # sort is törölnénk, amiben előfordul. Csak ismert technológianév, belső nagybetű, szimbólum
+    # vagy rövidítés számít.
+    known_tech = core.lower() in _TECH
+    return has_inner_upper or has_symbol or (core.isupper() and len(core) >= 2) or known_tech
+
+
+def requirement_terms(text: str) -> list[str]:
+    """Egy követelmény jellegzetes kifejezései: tartalmas szópárok és technológianevek."""
+    tokens = [token.strip(".,;:()") for token in _WORD.findall(text)]
+    terms: list[str] = []
+    for index, token in enumerate(tokens):
+        if _is_distinctive_token(token, first=index == 0):
+            terms.append(token.strip(".,;:()-"))
+    content = [
+        token.lower() if len(token) >= 4 and token.lower() not in _GENERIC and token.isalpha() else None
+        for token in tokens
+    ]
+    for first, second in zip(content, content[1:]):
+        if first and second:
+            terms.append(f"{first} {second}")
+    seen: set[str] = set()
+    return [term for term in terms if not (term.lower() in seen or seen.add(term.lower()))]
+
+
+def _mentions(term: str, text: str) -> bool:
+    # Rövid rövidítés (BA, MA, QA) csak pontos írásmóddal: a magyar „ma” ne legyen találat.
+    flags = 0 if term.isupper() and len(term) <= 4 else re.IGNORECASE
+    return re.search(rf"(?<!\w){re.escape(term)}(?!\w)", text, flags) is not None
+
+
+def missing_requirement_claims(
+    draft: Draft, analysis: JobAnalysis, table: MatchTable, cv_text: str, projects: str
+) -> list[Claim]:
+    """A tervezet azon sorai, amik egy hiányzó követelmény jellegzetes kifejezését tartalmazzák,
+    pedig az az eredeti anyagban nem szerepel. A levélben a szándékot kifejező sor kivétel."""
+    source = f"{cv_text}\n{projects}"
+    by_id = {requirement.id: requirement for requirement in analysis.requirements}
+    leaks: list[tuple[str, str]] = []  # (kifejezés, követelmény)
+    for row in table.rows:
+        requirement = by_id.get(row.requirement_id)
+        if row.status != "hianyzik" or requirement is None:
+            continue
+        for term in requirement_terms(requirement.text):
+            if not _mentions(term, source):
+                leaks.append((term, requirement.text))
+
+    claims: list[Claim] = []
+    for where, text in (("cv", draft.cv_markdown), ("level", draft.cover_letter_markdown)):
+        for line in text.splitlines():
+            stripped = _LINE_MARKER.sub("", line).strip()
+            if not stripped:
+                continue
+            hit = next(((term, req) for term, req in leaks if _mentions(term, line)), None)
+            if hit is None or (where == "level" and _INTENT.search(line)):
+                continue
+            claims.append(
+                Claim(
+                    text=stripped,
+                    where=where,  # type: ignore[arg-type]
+                    reason=f"„{hit[0]}” egy hiányzó követelményből jön ({hit[1]}); az eredeti anyagban nincs rá bizonyíték.",
+                )
+            )
+    return claims
+
+
+# --- kihagyások: csak az hiányozhat, aminek semmi köze a hirdetéshez -----------------
+
+# Ezek a szakaszok mindig maradnak: egy junior/medior önéletrajzban szinte mindig kapcsolódnak.
+_PROTECTED_SECTION = re.compile(
+    r"tanulm|végzetts|képzés|oktatás|education|nyelv|language|projekt|project|készség|skill|kompetenc", re.I
+)
+
+
+def _norm(text: str) -> str:
+    text = re.sub(r"\*\*|__|`", "", text)
+    text = _LINE_MARKER.sub("", text)
+    return re.sub(r"\s+", " ", text).strip(" .;:-–").lower()
+
+
+def in_source(text: str, source: str) -> bool:
+    """Az elem tényleg az eredeti anyag része-e (és nem a tervezet egy mondata, vagy kitalált)."""
+    needle = _norm(text)
+    if len(needle) < 4:
+        return False
+    if needle in _norm(source):
+        return True
+    return any(len(_norm(line)) >= 4 and _norm(line) in needle for line in source.splitlines())
+
+
+def section_of(text: str, cv_text: str) -> str:
+    """Melyik címsor alatt van az elem az eredeti önéletrajzban."""
+    needle = _norm(text)
+    heading = ""
+    for line in cv_text.splitlines():
+        if line.lstrip().startswith("#"):
+            heading = line.strip("# ").strip()
+        elif needle and (needle in _norm(line) or (len(_norm(line)) >= 4 and _norm(line) in needle)):
+            return heading
+    return ""
+
+
+def review_omissions(
+    removed_by_writer: list[RemovedItem], flagged: list[RemovedItem], cv_text: str, projects: str
+) -> tuple[list[RemovedItem], list[RemovedItem]]:
+    """(elfogadott kihagyások, visszateendők).
+
+    - Csak az eredetiben szó szerint szereplő elem számít; a modell által kitalált „elem” nem.
+    - A védett szakaszok (tanulmányok, nyelvek, projektek, készségek) elemei mindig visszakerülnek.
+    - A tényellenőr által jelzett, eredetiben szereplő elemek is visszakerülnek.
+    """
+    source = f"{cv_text}\n{projects}"
+    accepted: list[RemovedItem] = []
+    restore: list[RemovedItem] = [item for item in flagged if in_source(item.text, source)]
+    for item in removed_by_writer:
+        if not in_source(item.text, source):
+            continue
+        heading = section_of(item.text, cv_text)
+        if heading and _PROTECTED_SECTION.search(heading):
+            restore.append(RemovedItem(text=item.text, reason=f"A(z) „{heading}” szakasz elemei mindig maradnak."))
+        else:
+            accepted.append(item)
+    seen: set[str] = set()
+    unique = [item for item in restore if not (_norm(item.text) in seen or seen.add(_norm(item.text)))]
+    restored = {_norm(item.text) for item in unique}
+    return [item for item in accepted if _norm(item.text) not in restored], unique
+
+
+# --- szó nélkül kihagyott sorok ------------------------------------------------------------------
+# Az író a kihagyásait a removed_items listában jelzi, és ott indokolnia kell őket. Ha viszont egy
+# eredeti sort egyszerűen elhagy, és nem is jelzi, azt eddig semmi nem vette észre (valós eset: egy
+# belgyógyász önéletrajzából eltűnt a „Hasi ultrahangvizsgálatok … kb. 400 vizsgálat” sor, egy
+# belgyógyászati hirdetéshez). Ez a kódszintű ellenőrzés minden eredeti sort visszakeres.
+
+_WORD = re.compile(r"\w+", re.UNICODE)
+# Csak magyarban előforduló szavak (az angol „a” névelő és az ékezetes cégnevek ne számítsanak).
+_HU_WORDS = re.compile(r"\b(és|vagy|hogy|egy|az|valamint|mellett|során|tanulmányok|készségek|nyelvek)\b", re.I)
+
+
+def _stems_of(text: str) -> list[str]:
+    """Tartalmas szavak tövei (első 5 karakter) és a számok – ragozástól, átfogalmazástól függetlenül."""
+    return [
+        word[:5] if not word.isdigit() else word
+        for word in (token.lower() for token in _WORD.findall(text.replace("**", "")))
+        if len(word) >= 4 or word.isdigit()
+    ]
+
+
+def text_language(text: str) -> str:
+    return "hu" if len(_HU_WORDS.findall(text)) >= 2 else "en"
+
+
+_YEAR = re.compile(r"^(19|20)\d\d$")
+# A bemutatkozó bekezdést az író a hirdetéshez igazítva újraírhatja – ott nem soronként mérünk.
+_SUMMARY_SECTION = re.compile(r"bemutatkoz|összefoglal|rólam|profil|summary|profile|about", re.I)
+
+
+def silently_dropped(
+    cv_text: str, tailored_cv: str, accepted: list[RemovedItem], *, min_coverage: float = 0.4
+) -> list[RemovedItem]:
+    """Az eredeti önéletrajz azon sorai, amelyek se az igazított CV-ben, se a jelzett kihagyások között
+    nincsenek. Egy sor akkor számít benne lévőnek, ha tartalmas szavainak legalább 40%-a (tőre
+    vetítve) és minden nem-évszám száma megtalálható az igazított CV-ben. Így a tömörítés és az
+    átfogalmazás megengedett, a tartalom vagy egy adat (pl. 400 vizsgálat) eltűnése nem.
+    """
+    # Soronként vetjük össze: egy eredeti sor akkor van benne, ha az igazított CV-nek van egy sora,
+    # ami a tartalmát hordozza. (Az egész dokumentum szókészletével mérve egy hosszabb CV-ben a
+    # kihagyott sor szavai máshol is előfordulnak, és a kihagyás észrevétlen maradna.)
+    tailored_lines = [set(_stems_of(line)) for line in tailored_cv.splitlines() if line.strip()]
+    excused = {_norm(item.text) for item in accepted}
+    missing: list[RemovedItem] = []
+    lines = [line for line in cv_text.splitlines() if line.strip()]
+    heading = ""
+    for index, line in enumerate(lines):
+        if line.lstrip().startswith("#"):
+            heading = line.strip("# ").strip()
+            continue
+        if index < 2 or _SUMMARY_SECTION.search(heading):
+            continue  # név és elérhetőség (a személyes adatok mindig maradnak), bemutatkozás
+        norm = _norm(line)
+        if norm in excused or any(norm in item or item in norm for item in excused if len(item) >= 8):
+            continue
+        stems = [stem for stem in _stems_of(line) if not _YEAR.match(stem)]  # évszám elhagyható
+        if len(stems) < 3:
+            continue  # túl rövid sor („Angol B2”) – ezeket a védett szakaszok szabálya kezeli
+        numbers = [stem for stem in stems if stem.isdigit()]
+
+        def score(have: set[str]) -> tuple[float, bool]:
+            return sum(stem in have for stem in stems) / len(stems), all(number in have for number in numbers)
+
+        best = max((score(have) for have in tailored_lines), default=(0.0, False))
+        if best[0] < min_coverage or not best[1]:
+            text = _LINE_MARKER.sub("", line).replace("**", "").strip()
+            missing.append(
+                RemovedItem(text=text, reason="Kimaradt az igazított önéletrajzból, és nem volt jelezve kihagyásként.")
+            )
+    return missing
+
+
+# --- motivációs levél: a saját levél gondolatai és a hossz ----------------------------------------
+# Valós eset: élő futásban a gyenge modell zavaros mondatokat írt, a tényellenőr ezeket jogosan
+# törölte, és 47 szavas levél maradt; a jelentkező saját levelének motivációja is elveszett.
+
+MIN_LETTER_WORDS = 120
+_SALUTATION = re.compile(r"^(tisztelt|kedves|dear|hello|hi)\b", re.I)
+_CLOSING = re.compile(r"^(üdvözlettel|tisztelettel|köszönettel|kind regards|best regards|sincerely|regards)", re.I)
+
+
+def letter_paragraphs(letter: str) -> list[str]:
+    """A levél bekezdései megszólítás, elköszönés és aláírás nélkül."""
+    paragraphs = [re.sub(r"\s+", " ", block).strip() for block in re.split(r"\n\s*\n", letter.strip()) if block.strip()]
+    if paragraphs and _SALUTATION.match(paragraphs[0]) and len(paragraphs[0]) < 80:
+        paragraphs = paragraphs[1:]
+    for index, block in enumerate(paragraphs):
+        if _CLOSING.match(block):
+            return paragraphs[:index]
+    return paragraphs
+
+
+def letter_issues(own_letter: str, letter: str, *, check_length: bool = True) -> list[str]:
+    """Teendők a levélhez: túl rövid, vagy a jelentkező saját levelének egy gondolata kimaradt."""
+    issues: list[str] = []
+    words = len(letter.split())
+    if check_length and words < MIN_LETTER_WORDS:
+        issues.append(
+            f"A levél csak {words} szó – bővítsd kb. 280–380 szóra a megadott szerkezet szerint, "
+            "kizárólag igazolt tényekkel, helyes magyar (vagy angol) mondatokkal."
+        )
+    have = [set(_stems_of(paragraph)) for paragraph in letter_paragraphs(letter)] or [set(_stems_of(letter))]
+    for paragraph in letter_paragraphs(own_letter):
+        stems = [stem for stem in _stems_of(paragraph) if not _YEAR.match(stem)]
+        if len(stems) < 4:
+            continue
+        coverage = max(sum(stem in line for stem in stems) / len(stems) for line in have)
+        if coverage < 0.4:
+            issues.append(
+                "A jelentkező saját levelének ez a gondolata kimaradt – tartsd meg, ehhez a céghez és "
+                f"pozícióhoz igazítva: „{paragraph}”"
+            )
+    return issues
+
+
+def _heading_key(line: str) -> str:
+    return _norm(line.replace("**", "").strip("# "))
+
+
+def restore_lines(tailored_cv: str, cv_text: str, items: list[RemovedItem]) -> str:
+    """A végül is hiányzó eredeti sorokat szó szerint visszaírja az igazított CV-be, az eredeti helyük
+    szerinti tétel (pl. munkahely) vagy szakasz végére. Az eredetiből származnak, így nem lehetnek
+    hamisak; ez a garancia arra, hogy semmi kapcsolódó nem vész el, ha a modell nem tette vissza.
+    """
+    lines = tailored_cv.rstrip("\n").split("\n")
+    for item in items:
+        # Az eredetiben az elem fölötti címsorok, a legközelebbitől kifelé (### tétel, ## szakasz).
+        parents: list[str] = []
+        for line in cv_text.splitlines():
+            if line.lstrip().startswith("#"):
+                level = len(line) - len(line.lstrip("#"))
+                parents = [p for p in parents if p[0] < level] + [(level, line)]
+            elif _norm(item.text) and _norm(item.text) in _norm(line):
+                break
+        target = None
+        for _, parent in sorted(parents, key=lambda p: -p[0]):
+            key = _heading_key(parent)
+            target = next((i for i, line in enumerate(lines) if key and _heading_key(line) == key), None)
+            if target is not None:
+                break
+        new_line = f"- {item.text}"
+        if target is None:
+            lines += ["", new_line]
+            continue
+        # A tétel/szakasz vége: a következő címsor (vagy félkövér tétel-sor) előtti utolsó nem üres sor.
+        end = target
+        for i in range(target + 1, len(lines)):
+            stripped = lines[i].strip()
+            if stripped.startswith("#") or (stripped.startswith("**") and stripped.endswith("**")):
+                break
+            if stripped:
+                end = i
+        lines.insert(end + 1, new_line)
+    return "\n".join(lines) + "\n"

@@ -1,0 +1,458 @@
+"""Karmester: sorban futtatja az ügynököket, vezeti a köröket és a pontszámot.
+
+Minden lépésről eseményt küld, ezt mutatja élőben a webes felület (SSE).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import uuid
+from typing import Any
+from urllib.parse import urlparse
+
+from . import config
+from .agents import analyzer, browser_scout, critic, fact_checker, matcher, scout, writer
+from .browser import Browser, BrowserError
+from .llm import LLM, LLMError
+from .models import Claim, Draft, FactCheck, RemovedItem, Review, SearchFilters
+from .sources import AlertSource, saved_posting
+
+# A demó „kitalált állítása”: az első olyan technológia, ami nincs az önéletrajzban.
+_PLANT_CANDIDATES = ["Kubernetes", "Terraform", "Kafka"]
+
+
+class Run:
+    """Egy futás eseménynaplója; több feliratkozó is végigolvashatja az elejétől."""
+
+    def __init__(self) -> None:
+        self.id = uuid.uuid4().hex[:12]
+        self.events: list[dict[str, Any]] = []
+        self.finished = False
+        self._changed = asyncio.Condition()
+        self.task: asyncio.Task | None = None
+
+    async def emit(self, type_: str, **data: Any) -> None:
+        async with self._changed:
+            self.events.append({"type": type_, **data})
+            if type_ in ("run_done", "error"):
+                self.finished = True
+            self._changed.notify_all()
+
+    async def stream(self):
+        index = 0
+        while True:
+            async with self._changed:
+                await self._changed.wait_for(lambda: index < len(self.events) or self.finished)
+                batch = self.events[index:]
+                done = self.finished
+            for event in batch:
+                yield event
+            index += len(batch)
+            if done and index >= len(self.events):
+                return
+
+
+async def _guarded(run: Run, coroutine) -> None:
+    try:
+        await coroutine
+        await run.emit("run_done")
+    except (LLMError, BrowserError) as exc:
+        await run.emit("error", message=str(exc))
+    except Exception as exc:  # a felületnek akkor is le kell zárnia a futást
+        await run.emit("error", message=f"Váratlan hiba: {exc}")
+
+
+def start(run: Run, coroutine) -> Run:
+    run.task = asyncio.create_task(_guarded(run, coroutine))
+    return run
+
+
+# --- 1. fázis: állásfelderítés -------------------------------------------
+
+async def discover(run: Run, llm: LLM, source: AlertSource, cv_text: str) -> None:
+    await run.emit("agent_start", agent="scout", detail=f"Értesítők olvasása: {source.name}")
+    emails = source.fetch()
+    leads = await scout.find_leads(llm, emails)
+    await run.emit(
+        "agent_done",
+        agent="scout",
+        detail=f"{len(emails)} értesítő e-mailből {len(leads)} hirdetés",
+    )
+
+    await run.emit("agent_start", agent="matcher", detail="Gyors pontozás az önéletrajzhoz")
+    scores = await matcher.quick_score(llm, cv_text, leads)
+    by_id = {lead.id: lead for lead in leads}
+    top = [
+        {
+            **by_id[score.job_id].model_dump(),
+            "score": score.score,
+            "reason": score.reason,
+            "has_saved_text": saved_posting(score.job_id) is not None,
+        }
+        for score in scores[: config.TOP_N]
+    ]
+    await run.emit("agent_done", agent="matcher", detail=f"A legjobb {len(top)} ajánlat kiválasztva")
+    await run.emit("recommendations", jobs=top, total=len(leads))
+
+
+async def discover_web(
+    run: Run,
+    llm: LLM,
+    browser: Browser,
+    start_url: str,
+    cv_text: str,
+    filters: SearchFilters | None = None,
+    filters_text: str = "",
+) -> None:
+    """Állásfelderítés weboldalról: a böngészőügynök bejárja a találati oldalakat."""
+    host = urlparse(start_url).netloc.removeprefix("www.")
+    detail = f"Böngészés: {host} ({browser.name})" + (f" · szűrők: {filters_text}" if filters_text else "")
+    await run.emit("agent_start", agent="scout", detail=detail)
+
+    async def on_step(step: int, page, decision, new_jobs: int) -> None:
+        await run.emit(
+            "browser_step",
+            step=step,
+            url=page.url,
+            title=page.title,
+            found=new_jobs,
+            note=decision.note,
+        )
+        await run.emit("agent_start", agent="scout", detail=f"{step}. oldal: {new_jobs} új hirdetés")
+
+    leads = await browser_scout.find_leads(
+        llm, browser, start_url, on_step=on_step, filters=filters
+    )
+    await run.emit("agent_done", agent="scout", detail=f"{host}: {len(leads)} hirdetés")
+    if not leads:
+        await run.emit("recommendations", jobs=[], total=0)
+        return
+
+    await run.emit("agent_start", agent="matcher", detail="Gyors pontozás az önéletrajzhoz")
+    scores = await matcher.quick_score(llm, cv_text, leads)
+    by_id = {lead.id: lead for lead in leads}
+    top = [
+        {**by_id[score.job_id].model_dump(), "score": score.score, "reason": score.reason, "source": "web"}
+        for score in scores[: config.TOP_N]
+    ]
+    await run.emit("agent_done", agent="matcher", detail=f"A legjobb {len(top)} ajánlat kiválasztva")
+    await run.emit("recommendations", jobs=top, total=len(leads))
+
+
+# --- 2. fázis: jelentkezési folyamat -------------------------------------
+
+def plant_fabrication(draft: Draft, cv_text: str, projects: str, language: str) -> str | None:
+    """Demó: egy kitalált állítást tesz az író tervezetébe, hogy látszódjon a tényellenőr munkája.
+
+    Visszaadja a beültetett sort, vagy None-t, ha nem volt mit beültetni.
+    """
+    source = f"{cv_text}\n{projects}".lower()
+    tech = next((name for name in _PLANT_CANDIDATES if name.lower() not in source), None)
+    if tech is None:
+        return None
+    if language == "en":
+        line = f"- 2 years of hands-on experience running {tech} in production"
+    else:
+        line = f"- 2 év tapasztalat {tech} éles környezetben történő üzemeltetésében"
+    draft.cv_markdown = draft.cv_markdown.rstrip() + "\n" + line + "\n"
+    return line
+
+
+def _apply_fact_check(draft: Draft, cleaned_cv: str, cleaned_letter: str, claims: list[Claim]) -> None:
+    """A tényellenőr megtisztított szövege lép a tervezet helyére.
+
+    Ha a tényellenőr nem adott megtisztított szöveget, a megjelölt állítást tartalmazó
+    sorokat vesszük ki – kitalált állítás nem mehet tovább a kritikushoz.
+    """
+    if cleaned_cv.strip():
+        draft.cv_markdown = cleaned_cv
+    else:
+        draft.cv_markdown = _replace_claims(draft.cv_markdown, [c for c in claims if c.where == "cv"])
+    if cleaned_letter.strip():
+        draft.cover_letter_markdown = cleaned_letter
+    else:
+        draft.cover_letter_markdown = _replace_claims(
+            draft.cover_letter_markdown, [c for c in claims if c.where == "level"]
+        )
+
+
+def _replace_claims(text: str, claims: list[Claim]) -> str:
+    """A megjelölt részletet a tényellenőr javított változatára cseréljük (üres = törlés).
+
+    Ha a részlet nem található meg szó szerint, az azt tartalmazó sort vesszük ki – kitalált
+    állítás így sem maradhat a szövegben.
+    """
+    original_lines = set(text.splitlines())
+    not_found: list[str] = []
+    for claim in claims:
+        if claim.text.strip() and claim.text in text:
+            text = text.replace(claim.text, claim.replacement.strip())
+        else:
+            not_found.append(claim.text)
+    lines = []
+    for line in text.splitlines():
+        if line in original_lines:
+            lines.append(line)  # a nem érintett sorok változatlanok maradnak
+            continue
+        tidy = re.sub(r"[ \t]{2,}", " ", line).rstrip()
+        tidy = re.sub(r"[ \t]+([,.;:!?])", r"\1", tidy)
+        if line.strip() and not _normalize(tidy):
+            continue  # a törlés után üresen maradt felsorolásjel vagy címsor
+        lines.append(tidy if line.strip() else line)
+    text = "\n".join(lines) + ("\n" if text.endswith("\n") else "")
+    return _drop_lines(text, not_found) if not_found else text
+
+
+def _normalize(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip(" -*•").lower()
+
+
+async def _verify(llm: LLM, draft: Draft, cv_text: str, projects: str, analysis, table) -> FactCheck:
+    """Tényellenőrzés + kódszintű kényszerek; a tervezetet helyben tisztítja.
+
+    Visszaadja az ítéletet, amiben az unsupported már a ténylegesen törölt állításokat tartalmazza.
+    """
+    verdict = await fact_checker.check(
+        llm, cv_text=cv_text, projects=projects, draft=draft, analysis=analysis, table=table
+    )
+    # A modell tévedhet: ami szó szerint benne van az eredetiben, az nem kitalált – nem töröljük.
+    source = f"{cv_text}\n{projects}"
+    verdict.unsupported = [c for c in verdict.unsupported if not fact_checker.in_source(c.text, source)]
+    if verdict.unsupported:
+        _apply_fact_check(
+            draft, verdict.cleaned_cv_markdown, verdict.cleaned_cover_letter_markdown, verdict.unsupported
+        )
+        # Kódszintű kényszer: a megjelölt állítás egyik dokumentumban sem maradhat benne, akkor
+        # sem, ha a modell megtisztított szövege mégis tartalmazza, vagy rossz helyet jelölt meg.
+        leftover = [c.text for c in verdict.unsupported if _still_present(c.text, draft)]
+        if leftover:
+            draft.cv_markdown = _drop_lines(draft.cv_markdown, leftover)
+            draft.cover_letter_markdown = _drop_lines(draft.cover_letter_markdown, leftover)
+    # Kódszintű őr: ami egy hiányzó követelményt „lefedne”, akkor is kimegy, ha a modell átsiklott rajta.
+    leaks = fact_checker.missing_requirement_claims(draft, analysis, table, cv_text, projects)
+    if leaks:
+        draft.cv_markdown = _drop_lines(draft.cv_markdown, [c.text for c in leaks if c.where == "cv"])
+        draft.cover_letter_markdown = _drop_lines(
+            draft.cover_letter_markdown, [c.text for c in leaks if c.where == "level"]
+        )
+        verdict.unsupported.extend(leaks)
+    return verdict
+
+
+def _still_present(claim: str, draft: Draft) -> bool:
+    target = _normalize(claim)
+    if len(target) < 4:
+        return False
+    return any(
+        target in _normalize(line)
+        for line in (draft.cv_markdown + "\n" + draft.cover_letter_markdown).splitlines()
+    )
+
+
+def _drop_lines(text: str, claim_texts: list[str]) -> str:
+    targets = [_normalize(claim) for claim in claim_texts if claim.strip()]
+    if not targets:
+        return text
+    kept = [
+        line
+        for line in text.splitlines()
+        if not (_normalize(line) and any(target in _normalize(line) or _normalize(line) in target for target in targets))
+    ]
+    return "\n".join(kept) + "\n"
+
+
+async def apply(
+    run: Run,
+    llm: LLM,
+    *,
+    cv_text: str,
+    projects: str,
+    posting_text: str,
+    title_hint: str = "",
+    company_hint: str = "",
+    plant: bool = False,
+    cover_letter: str = "",
+) -> None:
+    # A jelentkező saját motivációs levele (ha feltöltötte): az író ezt igazítja a hirdetéshez,
+    # és mivel a jelentkező saját állításait tartalmazza, a tényellenőrzésnél forrásnak számít.
+    cover_letter = cover_letter.strip()
+    evidence = projects
+    if cover_letter:
+        evidence = f"{projects}\n\n## A jelentkező saját motivációs levele\n\n{cover_letter}".strip()
+
+    # Hirdetéselemző
+    await run.emit("agent_start", agent="analyzer", detail="Követelmények kinyerése")
+    analysis = await analyzer.analyze(llm, posting_text, title_hint, company_hint)
+    await run.emit(
+        "agent_done",
+        agent="analyzer",
+        detail=f"{len(analysis.requirements)} követelmény, szint: {analysis.level}",
+    )
+    await run.emit("analysis", analysis=analysis.model_dump())
+
+    # Illesztő
+    await run.emit("agent_start", agent="matcher", detail="Bizonyítékok keresése az önéletrajzban")
+    table = await matcher.match(llm, cv_text, evidence, analysis)
+    missing = sum(1 for row in table.rows if row.status == "hianyzik")
+    await run.emit(
+        "agent_done", agent="matcher", detail=f"{len(table.rows) - missing} igazolt, {missing} hiányzik"
+    )
+    await run.emit("match", table=table.model_dump())
+
+    # Író → tényellenőr → HR-kritikus hurok
+    draft: Draft | None = None
+    last_review: Review | None = None
+    removed: list[Claim] = []
+    scores: list[int] = []
+    must_restore: list[RemovedItem] = []
+    letter_todo: list[str] = []  # a levél teendői: túl rövid, vagy a saját levél gondolata kimaradt
+    best: tuple[tuple[int, int], Draft, list[RemovedItem], int, list[str]] | None = None
+    # A hossz-ellenőrzés a valódi modellnek szól; a mock író szándékosan rövid sablonlevelet ír.
+    check_length = getattr(llm, "mode", "") != "mock"
+
+    # +1: egy javító kör, ha az utolsó körben is kimaradt valami, ami kapcsolódik a hirdetéshez.
+    for round_number in range(1, config.MAX_ROUNDS + 2):
+        if round_number > config.MAX_ROUNDS and not must_restore and not letter_todo:
+            break
+        await run.emit("round_start", round=round_number)
+
+        await run.emit("agent_start", agent="writer", round=round_number, detail="Önéletrajz és levél írása")
+        draft = await writer.write(
+            llm,
+            cv_text=cv_text,
+            projects=projects,
+            analysis=analysis,
+            match=table,
+            round_number=round_number,
+            previous=draft,
+            review=last_review,
+            removed_claims=removed,
+            must_restore=must_restore,
+            own_cover_letter=cover_letter,
+            letter_feedback=letter_todo,
+        )
+        await run.emit("agent_done", agent="writer", round=round_number, detail=draft.change_notes)
+
+        if plant and round_number == 1:
+            planted = plant_fabrication(draft, cv_text, evidence, analysis.language)
+            if planted:
+                await run.emit("planted", round=round_number, text=planted)
+
+        await run.emit("agent_start", agent="fact_checker", round=round_number, detail="Állítások visszakeresése")
+        verdict = await _verify(llm, draft, cv_text, evidence, analysis, table)
+        removed.extend(verdict.unsupported)
+        # Kihagyások: csak az eredetiben ténylegesen szereplő, a hirdetéshez semmilyen módon nem
+        # kapcsolódó elem maradhat ki; a védett szakaszok elemei mindig visszakerülnek.
+        draft.removed_items, must_restore = fact_checker.review_omissions(
+            draft.removed_items, verdict.wrongly_removed, cv_text, evidence
+        )
+        # Kódszintű ellenőrzés: az eredeti minden sora vagy benne van az igazított CV-ben, vagy
+        # indoklással szerepel a kihagyások között. (Fordításnál – más nyelvű hirdetés – a szavak
+        # nem vethetők össze; ott a tényellenőr wrongly_removed listája marad a védelem.)
+        if fact_checker.text_language(cv_text) == analysis.language:
+            known = {fact_checker._norm(item.text) for item in must_restore}
+            must_restore += [
+                item
+                for item in fact_checker.silently_dropped(cv_text, draft.cv_markdown, draft.removed_items)
+                if fact_checker._norm(item.text) not in known
+            ]
+        letter_todo = fact_checker.letter_issues(cover_letter, draft.cover_letter_markdown, check_length=check_length)
+        if draft.removed_items:
+            await run.emit(
+                "writer_removed", round=round_number, items=[item.model_dump() for item in draft.removed_items]
+            )
+        detail = (
+            f"{len(verdict.unsupported)} alátámasztatlan állítás törölve"
+            if verdict.unsupported
+            else "Minden állítás igazolható"
+        )
+        if must_restore:
+            detail += f"; {len(must_restore)} kapcsolódó elem kimaradt, vissza kell tenni"
+        if letter_todo:
+            detail += f"; a levélhez {len(letter_todo)} teendő"
+        await run.emit("agent_done", agent="fact_checker", round=round_number, detail=detail)
+        await run.emit(
+            "factcheck",
+            round=round_number,
+            unsupported=[claim.model_dump() for claim in verdict.unsupported],
+            wrongly_removed=[item.model_dump() for item in must_restore],
+            letter_issues=letter_todo,
+        )
+
+        await run.emit("agent_start", agent="critic", round=round_number, detail="Toborzói pontozás")
+        last_review = await critic.review(llm, analysis=analysis, draft=draft, round_number=round_number)
+        overall = critic.overall_score(last_review)
+        scores.append(overall)
+        await run.emit("agent_done", agent="critic", round=round_number, detail=f"{overall}/10")
+        await run.emit(
+            "review",
+            round=round_number,
+            overall=overall,
+            target=config.TARGET_SCORE,
+            review=last_review.model_dump(),
+        )
+
+        # A legjobb változatot tartjuk meg, nem az utolsót: elsősorban az számít, hogy minél kevesebb
+        # kapcsolódó eredeti elem hiányozzon, másodsorban a pontszám. (Valós eset: a javító körben a
+        # modell 8-ról 6 pontra rontott, és a hiányzó sorokat sem tette vissza.)
+        key = (len(must_restore) + len(letter_todo), -overall)
+        if best is None or key < best[0]:
+            best = (key, draft.model_copy(deep=True), list(must_restore), overall, list(letter_todo))
+
+        # Akkor állunk meg, ha a pontszám megvan ÉS nem maradt ki tévesen semmi az eredetiből.
+        if overall >= config.TARGET_SCORE and not must_restore and not letter_todo:
+            break
+
+    assert best is not None
+    _, draft, must_restore, final_score, letter_todo = best
+    # Záró ellenőrzés a végleges anyagon: egy független, második átnézés, mert az író az utolsó
+    # körben átfogalmazva is visszacsempészhet egy korábban törölt állítást.
+    await run.emit("agent_start", agent="fact_checker", detail="Záró ellenőrzés a végleges anyagon")
+    final = await _verify(llm, draft, cv_text, evidence, analysis, table)
+    await run.emit(
+        "agent_done",
+        agent="fact_checker",
+        detail=f"Záró ellenőrzés: {len(final.unsupported)} állítás törölve" if final.unsupported
+        else "Záró ellenőrzés: minden állítás igazolható",
+    )
+    await run.emit("final_check", unsupported=[claim.model_dump() for claim in final.unsupported])
+
+    # Garancia: ami kapcsolódó eredeti elem a modell minden próbálkozása után is hiányzik, azt a kód
+    # szó szerint visszaírja az eredeti helyére (tétel vagy szakasz végére). Ezek az eredetiből
+    # származnak, ezért nem lehetnek hamisak. Fordításnál (más nyelvű hirdetés) nem írunk vissza
+    # eredeti nyelvű sort – ott a hiány a felületen „még hiányzik”-ként látszik.
+    restored: list[RemovedItem] = []
+    if must_restore and fact_checker.text_language(cv_text) == analysis.language:
+        draft.cv_markdown = fact_checker.restore_lines(draft.cv_markdown, cv_text, must_restore)
+        restored, must_restore = must_restore, []
+        await run.emit("auto_restored", items=[item.model_dump() for item in restored])
+
+    requirement_text = {req.id: req for req in analysis.requirements}
+    gaps = [
+        {
+            "requirement": requirement_text[row.requirement_id].text,
+            "kind": requirement_text[row.requirement_id].kind,
+            "status": row.status,
+            "suggestion": row.suggestion,
+        }
+        for row in table.rows
+        if row.status != "bizonyitek"
+    ]
+    await run.emit(
+        "result",
+        cv_markdown=draft.cv_markdown,
+        cover_letter_markdown=draft.cover_letter_markdown,
+        gaps=gaps,
+        scores=scores,
+        final_score=final_score,  # a megtartott (legjobb) változat pontszáma
+        reached_target=final_score >= config.TARGET_SCORE,
+        target=config.TARGET_SCORE,
+        # Ami az eredetiből kimaradt (az író indoklásával), amit a kód írt vissza, és ami a végén
+        # is hiányzik (csak fordításnál fordulhat elő).
+        removed_items=[item.model_dump() for item in draft.removed_items],
+        restored_items=[item.model_dump() for item in restored],
+        still_missing=[item.model_dump() for item in must_restore],
+        # A záró ellenőrzés után a levélre újra: ha túl rövid lett, vagy a saját levél gondolata hiányzik.
+        letter_warnings=fact_checker.letter_issues(cover_letter, draft.cover_letter_markdown, check_length=check_length),
+    )

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HIRED – jelentkezés-asszisztens</title>
+  <link rel="icon" type="image/png" href="/static/assets/favicon.png">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner">
+      <div>
+        <h1 class="logo">HIRED</h1>
+        <p class="tagline"><b>H</b>opefully <b>I</b>’ll <b>R</b>eally be <b>E</b>mploye<b>D</b> <span class="sep">·</span> többügynökös jelentkezés-asszisztens</p>
+      </div>
+      <span id="mode" class="mode" title="Melyik motor fut az ügynökök mögött">…</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="card" id="inputs">
+      <div class="columns">
+        <div class="panel">
+          <h2><span class="step">1</span>Önéletrajz</h2>
+          <div class="row">
+            <select id="demo-cvs" class="demo-select" aria-label="Demó önéletrajz">
+              <option value="">Demó önéletrajz választása…</option>
+            </select>
+            <label class="button ghost">
+              ↑ Fájl feltöltése
+              <input type="file" id="cv-file" accept=".pdf,.docx,.md,.markdown,.txt" hidden>
+            </label>
+          </div>
+          <p id="cv-note" class="hint note"></p>
+          <textarea id="cv-text" rows="12" placeholder="Válassz demó-önéletrajzot, tölts fel egy PDF vagy Markdown fájlt, vagy másold ide a szöveget."></textarea>
+          <label class="field">Saját projektek <span class="optional">opcionális</span>
+            <textarea id="projects" rows="3" placeholder="Rövid lista azokról a projektekről, amik nincsenek benne az önéletrajzban."></textarea>
+          </label>
+          <div class="field">
+            <div class="row letter-head">
+              <span>Saját motivációs levél <span class="optional">opcionális</span></span>
+              <label class="button ghost small">
+                ↑ Levél feltöltése
+                <input type="file" id="letter-file" accept=".pdf,.docx,.md,.markdown,.txt" hidden>
+              </label>
+            </div>
+            <textarea id="own-letter" rows="4" placeholder="Ha van már motivációs leveled, másold ide vagy töltsd fel: a HIRED ezt igazítja a hirdetéshez, a hangvételét és a saját motivációdat megtartva. Ha üres, újat ír."></textarea>
+            <p id="letter-note" class="hint note"></p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2><span class="step">2</span>Álláshirdetés</h2>
+          <div class="web-search">
+            <div class="filters">
+              <label>Megye
+                <select id="filter-region"><option value="">Mindegy</option></select>
+              </label>
+              <label>Település
+                <input id="filter-city" type="text" placeholder="pl. Szeged">
+              </label>
+              <label>Munkavégzés
+                <select id="filter-work-mode">
+                  <option value="">Mindegy</option>
+                  <option value="onsite">Bejárós</option>
+                  <option value="remote">Online (távmunka)</option>
+                  <option value="hybrid">Mindkettő (hibrid)</option>
+                </select>
+              </label>
+              <label>Heti óraszám
+                <select id="filter-hours">
+                  <option value="">Mindegy</option>
+                  <option value="full">Teljes munkaidő (40 óra)</option>
+                  <option value="part">Részmunkaidő (20–30 óra)</option>
+                </select>
+              </label>
+            </div>
+            <div class="web-row">
+              <input id="web-keyword" type="text" placeholder="Keresőszó, pl. junior python fejlesztő">
+              <button id="discover-keyword" class="button dark">Keresés a Profession.hu-n</button>
+            </div>
+            <div class="web-row">
+              <input id="web-url" type="url" placeholder="Vagy egy karrier- / találati oldal címe: https://…">
+              <button id="discover-url" class="button dark">Oldal átnézése</button>
+            </div>
+            <p class="hint">A böngészőügynök megnyitja az oldalt, kigyűjti a hirdetéseket, és a választottat beolvassa.</p>
+          </div>
+          <div class="row">
+            <button id="discover" class="button">Állások keresése az értesítőkből</button>
+            <span class="hint">vagy másold be alább a hirdetés szövegét</span>
+          </div>
+          <ol id="browser-log" class="browser-log"></ol>
+          <div id="recommendations" class="recommendations"></div>
+          <textarea id="posting-text" rows="10" placeholder="A hirdetés teljes szövege."></textarea>
+          <label class="check">
+            <input type="checkbox" id="plant">
+            <span>Demó: egy kitalált állítás beültetése az író 1. körös tervezetébe, a tényellenőr bemutatásához</span>
+          </label>
+        </div>
+      </div>
+      <div class="actions">
+        <span id="form-error" class="error"></span>
+        <button id="apply" class="button primary">Jelentkezési anyag készítése →</button>
+      </div>
+    </section>
+
+    <section class="card" id="agents-card">
+      <div class="row between">
+        <h2>Ügynökök</h2>
+        <div class="row">
+          <span id="round-label" class="status"></span>
+          <label class="toggle" title="Futás közben a lap az éppen készülő részhez görget">
+            <input type="checkbox" id="follow" checked> Automatikus görgetés
+          </label>
+        </div>
+      </div>
+      <div id="pipeline" class="pipeline"></div>
+      <p class="loop-note">Az író, a tényellenőr és a HR-kritikus hurokban dolgozik: legfeljebb <span id="max-rounds">3</span> kör, vagy amíg a pontszám el nem éri a <span id="target">8</span>-at.</p>
+      <div id="run-error" class="error"></div>
+    </section>
+
+    <section class="card" id="match-card" hidden>
+      <h2>Követelmények és illesztés</h2>
+      <p id="analysis-meta" class="hint"></p>
+      <p id="match-summary" class="lead"></p>
+      <div class="table-wrap">
+        <table id="match-table">
+          <thead>
+            <tr><th>Követelmény</th><th>Típus</th><th>Státusz</th><th>Bizonyíték az önéletrajzból</th><th>Javaslat</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="rounds-card" hidden>
+      <h2>Körök: író → tényellenőr → HR-kritikus</h2>
+      <div id="rounds" class="scores"></div>
+    </section>
+
+    <section class="card" id="result-card" hidden>
+      <div class="row between">
+        <h2>Kész anyag</h2>
+        <div class="row">
+          <span class="export"><span class="export-label">Önéletrajz</span><button id="print-cv" class="button ghost">PDF</button><button id="download-cv" class="button ghost">.md</button></span>
+          <span class="export"><span class="export-label">Levél</span><button id="print-letter" class="button ghost">PDF</button><button id="download-letter" class="button ghost">.md</button></span>
+        </div>
+      </div>
+      <div class="tabs" id="tabs">
+        <button data-tab="compare" class="active">Eredeti és igazított önéletrajz</button>
+        <button data-tab="letter">Motivációs levél</button>
+        <button data-tab="gaps">Hiánylista <span id="gaps-count" class="count"></span></button>
+      </div>
+      <div class="tab-panel show-diff" data-panel="compare" id="compare">
+        <div class="diff-bar">
+          <label class="toggle"><input type="checkbox" id="diff-toggle" checked> Változások kiemelése</label>
+          <span class="legend added">új vagy átírt sor</span>
+          <span class="legend dropped">az igazítottból kimaradt</span>
+          <span id="diff-stats" class="hint"></span>
+        </div>
+        <div class="columns">
+          <div><span class="doc-label">Eredeti</span><div id="original-cv" class="doc"></div></div>
+          <div><span class="doc-label new">Igazított</span><div id="tailored-cv" class="doc new"></div></div>
+        </div>
+        <div id="omitted" class="omitted-list"></div>
+      </div>
+      <div class="tab-panel" data-panel="letter" hidden><div id="letter" class="doc new narrow"></div></div>
+      <div class="tab-panel" data-panel="gaps" hidden><ul id="gaps" class="gaps"></ul></div>
+    </section>
+  </main>
+
+  <div id="ticker" class="ticker" hidden>
+    <span class="ticker-dot"></span>
+    <span id="ticker-text"></span>
+    <span id="ticker-scores" class="ticker-scores"></span>
+  </div>
+
+  <!-- Csak nyomtatáskor (PDF-mentéskor) látszik: ide kerül a kiválasztott dokumentum. -->
+  <div id="print-root" class="doc"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

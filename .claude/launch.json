@@ -1,0 +1,33 @@
+﻿{
+    "version":  "0.0.1",
+    "configurations":  [
+                           {
+                               "name":  "hired",
+                               "runtimeExecutable":  "uv",
+                               "runtimeArgs":  [
+                                                   "run",
+                                                   "python",
+                                                   "-m",
+                                                   "uvicorn",
+                                                   "hired.server:app",
+                                                   "--port",
+                                                   "8000"
+                                               ],
+                               "port":  8000
+                           },
+                           {
+                               "name":  "hired-test",
+                               "runtimeExecutable":  "uv",
+                               "runtimeArgs":  [
+                                                   "run",
+                                                   "python",
+                                                   "-m",
+                                                   "uvicorn",
+                                                   "hired.server:app",
+                                                   "--port",
+                                                   "8001"
+                                               ],
+                               "port":  8001
+                           }
+                       ]
+}

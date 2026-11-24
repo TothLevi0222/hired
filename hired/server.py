@@ -1,0 +1,287 @@
+"""Webszerver: REST végpontok + élő eseményfolyam (SSE) a felületnek.
+
+Indítás:  uv run uvicorn hired.server:app --reload
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import binascii
+import json
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from pydantic import BaseModel, Field
+
+from . import config, orchestrator
+from .agents import browser_scout, cv_formatter
+from .browser import PROFESSION_REGIONS, BrowserError, check_url, make_browser, profession_search_url
+from .models import SearchFilters
+from .cv_parser import CvParseError, extract_text, letter_text, lines_to_markdown, pdf_lines
+from .llm import LLMError, make_llm
+from .sources import FixtureInbox, saved_posting
+
+llm = make_llm()
+browser = make_browser()
+runs: dict[str, orchestrator.Run] = {}
+_background: set[asyncio.Task] = set()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Az OmniRoute (újra)indítás utáni első kérése beragad: a háttérben „bemelegítjük”, hogy ne a
+    # felhasználó első keresése akadjon el. Az indulást nem tartja fel.
+    if hasattr(llm, "warm_up"):
+        task = asyncio.create_task(llm.warm_up())
+        _background.add(task)
+        task.add_done_callback(_background.discard)
+    yield
+
+
+app = FastAPI(title="HIRED", lifespan=lifespan)
+
+# DNS-rebinding ellen: egy idegen weboldal a saját domainjét a 127.0.0.1-re irányítva különben
+# „azonos eredetűként” hívhatná a helyi HIRED-et (és vele a modellhívásokat, a kulcsunkkal).
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=config.ALLOWED_HOSTS)
+
+# Méretkorlátok: túl nagy bemenet lassítja a gépet és drága modellhívást okoz.
+MAX_TEXT = 100_000  # karakter (egy hosszú önéletrajz kb. 10 000)
+MAX_UPLOAD_BASE64 = 14_000_000  # kb. 10 MB-os fájl base64-ben
+MAX_RUNS = 200  # ennyi futás eseménynaplóját tartjuk a memóriában
+
+# (azonosító, csoport, felirat, fájl, javasolt Profession.hu-keresőszó)
+DEMO_CVS = [
+    ("palyakezdo", "Informatika", "Pályakezdő fejlesztő – Szabó Lili", "cv_palyakezdo.md", "junior python fejlesztő"),
+    ("senior", "Informatika", "Senior backend fejlesztő – Bálint Nagy", "cv_senior.md", "senior backend fejlesztő"),
+    ("orvos", "Egészségügy", "Belgyógyász rezidens – Dr. Kertész Anna", "cv_orvos.md", "belgyógyász orvos"),
+    ("apolo", "Egészségügy", "Intenzíves ápoló – Tóth Mónika", "cv_apolo.md", "ápoló"),
+    ("gepesz", "Mérnöki", "Gépészmérnök – Farkas Dániel", "cv_gepeszmernok.md", "gyártástechnológiai mérnök"),
+    ("epitesz", "Mérnöki", "Építészmérnök – Horváth Eszter", "cv_epitesz.md", "építész tervező"),
+    ("villany", "Szakmunka", "Villanyszerelő – Kiss Bence", "cv_villanyszerelo.md", "villanyszerelő"),
+    ("kereskedelem", "Kereskedelem", "Áruházi műszakvezető – Molnár Krisztina", "cv_kereskedelem.md", "üzletvezető-helyettes"),
+    ("konyvelo", "Pénzügy", "Mérlegképes könyvelő – Varga Péter", "cv_konyvelo.md", "mérlegképes könyvelő"),
+    ("tanar", "Oktatás", "Matematika–fizika tanár – Szűcs Gábor", "cv_tanar.md", "matematika tanár"),
+]
+
+
+@app.middleware("http")
+async def no_stale_frontend(request, call_next):
+    """A felület fájljait a böngésző mindig ellenőrizze újra, különben fejlesztés közben
+    (és a demón) a gyorsítótárból egy régi változat jöhet elő."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+class CvFile(BaseModel):
+    filename: str = Field(max_length=300)
+    content_base64: str = Field(max_length=MAX_UPLOAD_BASE64)
+    kind: str = "cv"  # "cv" vagy "letter" (saját motivációs levél)
+
+
+class DiscoverRequest(BaseModel):
+    cv_text: str = Field(max_length=MAX_TEXT)
+
+
+class DiscoverWebRequest(BaseModel):
+    cv_text: str = Field(max_length=MAX_TEXT)
+    # Vagy egy kezdő webcím (találati oldal, karrieroldal), vagy egy Profession.hu-kulcsszó.
+    url: str = Field("", max_length=MAX_TEXT)
+    keyword: str = Field("", max_length=MAX_TEXT)
+    filters: SearchFilters = SearchFilters()
+
+
+class PostingFetchRequest(BaseModel):
+    url: str = Field(max_length=MAX_TEXT)
+
+
+class ApplyRequest(BaseModel):
+    cv_text: str = Field(max_length=MAX_TEXT)
+    posting_text: str = Field(max_length=MAX_TEXT)
+    projects: str = Field("", max_length=MAX_TEXT)
+    cover_letter: str = Field("", max_length=MAX_TEXT)  # a jelentkező saját motivációs levele (opcionális)
+    title_hint: str = Field("", max_length=MAX_TEXT)
+    company_hint: str = Field("", max_length=MAX_TEXT)
+    plant_fabrication: bool = False
+
+
+def _register(run: orchestrator.Run) -> orchestrator.Run:
+    """Új futás felvétele; a legrégebbi befejezett futásokat elfelejtjük, hogy a memória ne nőjön."""
+    runs[run.id] = run
+    if len(runs) > MAX_RUNS:
+        for run_id in [key for key, old in runs.items() if old.finished][: len(runs) - MAX_RUNS]:
+            del runs[run_id]
+    return run
+
+
+def _require(text: str, what: str) -> str:
+    if not text.strip():
+        raise HTTPException(status_code=422, detail=f"Hiányzik: {what}.")
+    return text.strip()
+
+
+@app.get("/api/config")
+def get_config() -> dict:
+    return {
+        "mode": llm.mode,
+        "model": llm.model,
+        "browser": browser.name,
+        "max_rounds": config.MAX_ROUNDS,
+        "target_score": config.TARGET_SCORE,
+        "regions": [{"id": key, "label": label} for key, (label, _) in PROFESSION_REGIONS.items()],
+    }
+
+
+@app.get("/api/demo/cvs")
+def demo_cvs() -> list[dict]:
+    return [
+        {
+            "id": id_,
+            "group": group,
+            "label": label,
+            "keyword": keyword,
+            "text": (config.DATA_DIR / filename).read_text(encoding="utf-8"),
+        }
+        for id_, group, label, filename, keyword in DEMO_CVS
+    ]
+
+
+@app.post("/api/cv/parse")
+async def parse_cv(file: CvFile) -> dict:
+    name = file.filename.lower()
+    try:
+        data = base64.b64decode(file.content_base64, validate=True)
+        if file.kind == "letter":
+            # Motivációs levél: sima bekezdések, önéletrajz-szerkezet nélkül.
+            return {"text": letter_text(file.filename, data), "converted": False, "method": "rules"}
+        if not name.endswith(".pdf"):
+            # converted: átalakítottuk (a felület ezt jelzi, mert érdemes átnézni).
+            return {"text": extract_text(file.filename, data), "converted": name.endswith(".docx"), "method": "rules"}
+        lines = pdf_lines(data)
+    except (binascii.Error, CvParseError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    rules = lines_to_markdown(lines).strip()
+    if llm.mode == "mock":
+        return {"text": rules, "converted": True, "method": "rules"}
+    # A modell rendezi a szerkezetet; ha bármit hozzátett vagy kihagyott, a szabályalapú eredmény marad.
+    markdown, problem = await cv_formatter.format_cv(llm, lines)
+    if markdown is None:
+        return {"text": rules, "converted": True, "method": "rules", "note": problem}
+    return {"text": markdown.strip(), "converted": True, "method": "ai"}
+
+
+@app.get("/api/postings/{job_id}")
+def get_posting(job_id: str) -> dict:
+    text = saved_posting(job_id)
+    if text is None:
+        raise HTTPException(status_code=404, detail="Ehhez a hirdetéshez nincs elmentett szöveg.")
+    return {"text": text}
+
+
+@app.post("/api/discover")
+async def discover(request: DiscoverRequest) -> dict:
+    cv_text = _require(request.cv_text, "önéletrajz")
+    run = _register(orchestrator.Run())
+    orchestrator.start(run, orchestrator.discover(run, llm, FixtureInbox(), cv_text))
+    return {"run_id": run.id}
+
+
+@app.post("/api/discover/web")
+async def discover_web(request: DiscoverWebRequest) -> dict:
+    cv_text = _require(request.cv_text, "önéletrajz")
+    if request.url.strip():
+        start_url = request.url.strip()
+        if "://" not in start_url:
+            start_url = "https://" + start_url
+    elif request.keyword.strip():
+        start_url = profession_search_url(request.keyword, request.filters)
+    else:
+        raise HTTPException(status_code=422, detail="Adj meg egy webcímet vagy egy keresőszót.")
+    try:
+        check_url(start_url)
+    except BrowserError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    run = _register(orchestrator.Run())
+    filters = request.filters
+    if filters.region and filters.region not in PROFESSION_REGIONS:
+        raise HTTPException(status_code=422, detail="Ismeretlen megye.")
+    filters_text = filters.describe(PROFESSION_REGIONS.get(filters.region, ("", 0))[0])
+    agent_filters = filters
+    if not request.url.strip():
+        # A Profession.hu a megyére, a távmunkára/hibridre és a munkaidőre maga szűr: az ügynök
+        # csak azt szűri, amire az oldal nem képes (település, bejárós munkavégzés).
+        agent_filters = SearchFilters(city=filters.city, work_mode="onsite" if filters.work_mode == "onsite" else "")
+    orchestrator.start(
+        run, orchestrator.discover_web(run, llm, browser, start_url, cv_text, agent_filters, filters_text)
+    )
+    return {"run_id": run.id, "start_url": start_url}
+
+
+@app.post("/api/postings/fetch")
+async def fetch_posting(request: PostingFetchRequest) -> dict:
+    """A kiválasztott webes hirdetés teljes szövege (a böngészőügynök olvassa ki az oldalról)."""
+    try:
+        page = await browser_scout.read_posting(llm, browser, request.url)
+    except (BrowserError, LLMError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not page.posting_markdown.strip():
+        raise HTTPException(status_code=422, detail="Az oldalon nem találtam hirdetésszöveget.")
+    return {
+        "text": page.posting_markdown,
+        "title": page.title,
+        "company": page.company,
+        "location": page.location,
+        "is_job_posting": page.is_job_posting,
+    }
+
+
+@app.post("/api/apply")
+async def apply(request: ApplyRequest) -> dict:
+    cv_text = _require(request.cv_text, "önéletrajz")
+    posting_text = _require(request.posting_text, "a hirdetés szövege")
+    run = _register(orchestrator.Run())
+    orchestrator.start(
+        run,
+        orchestrator.apply(
+            run,
+            llm,
+            cv_text=cv_text,
+            projects=request.projects.strip(),
+            posting_text=posting_text,
+            title_hint=request.title_hint,
+            company_hint=request.company_hint,
+            plant=request.plant_fabrication,
+            cover_letter=request.cover_letter,
+        ),
+    )
+    return {"run_id": run.id}
+
+
+@app.get("/api/runs/{run_id}/events")
+async def run_events(run_id: str) -> StreamingResponse:
+    run = runs.get(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Nincs ilyen futás.")
+
+    async def event_stream():
+        async for event in run.stream():
+            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(config.WEB_DIR / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=config.WEB_DIR), name="static")

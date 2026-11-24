@@ -1,0 +1,1 @@
+"""HIRED – többügynökös jelentkezés-asszisztens."""

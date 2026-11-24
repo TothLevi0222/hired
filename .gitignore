@@ -1,0 +1,19 @@
+# Titkok – soha ne kerüljenek a repóba
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Szerkesztők, gépfüggő beállítások
+.idea/
+.vscode/
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
+desktop.ini

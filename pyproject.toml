@@ -1,0 +1,31 @@
+[project]
+name = "hired"
+version = "0.1.0"
+description = "HIRED – többügynökös jelentkezés-asszisztens álláskeresőknek"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=1.0",
+    "fastapi>=0.115",
+    "httpx>=0.27",
+    "uvicorn>=0.30",
+    "pydantic>=2.7",
+    "pypdf>=5.0",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+# Böngészőügynök JavaScripttel renderelt oldalakhoz (karrieroldalak). Telepítés:
+#   uv sync --extra browser  &&  uv run playwright install chromium
+browser = [
+    "playwright>=1.45",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

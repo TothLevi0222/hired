@@ -1,0 +1,743 @@
+// HIRED felület – sima JavaScript, build lépés nélkül.
+// A szerver eseményeit (SSE) élőben rajzolja ki: ügynökök állapota, körök, eredmény.
+
+const $ = (id) => document.getElementById(id);
+
+const AGENTS = [
+  { id: "scout", name: "Állásfelderítő", role: "értesítő e-mailek vagy weboldalak" },
+  { id: "analyzer", name: "Hirdetéselemző", role: "követelmények, kulcsszavak" },
+  { id: "matcher", name: "Illesztő", role: "bizonyíték vagy hiány" },
+  { id: "writer", name: "Író", role: "átírja a CV-t és a levelet", loop: true },
+  { id: "fact_checker", name: "Tényellenőr", role: "kitalált állítások kiszűrése", loop: true },
+  { id: "critic", name: "HR-kritikus", role: "1–10 pont, indoklással", loop: true },
+];
+const AGENT_NAME = Object.fromEntries(AGENTS.map((agent) => [agent.id, agent.name]));
+
+const STATUS_LABEL = { bizonyitek: "bizonyíték", reszleges: "részleges", hianyzik: "hiányzik" };
+const KIND_LABEL = { kotelezo: "kötelező", elony: "előny" };
+
+const state = {
+  selectedJob: null,
+  result: null,
+  stream: null,
+  started: {},      // ügynök → mikor indult (a futásidő kiírásához)
+  runStarted: 0,
+  scores: [],
+  scout: null,      // az állásfelderítés eredménye, hogy a jelentkezési futás alatt is látszódjon
+  webSearch: false, // a böngészőügynök keresett-e (a „nincs találat” üzenethez)
+  tickerTimer: null,
+};
+
+// --- apró segédek ---------------------------------------------------------
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+async function api(path, body) {
+  const response = await fetch(path, body === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.detail || `Hiba (${response.status})`);
+  return data;
+}
+
+function seconds(milliseconds) {
+  return `${(milliseconds / 1000).toFixed(1).replace(".", ",")} mp`;
+}
+
+// Csak http(s) link kerülhet az oldalra: a hirdetések linkje külső (modell, weboldal) adat,
+// egy javascript: vagy data: link kattintásra kódot futtatna az oldalunkon.
+function safeHref(url) {
+  return /^https?:\/\//i.test(url || "") ? url : "#";
+}
+
+function escapeHtml(text) {
+  return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+// Minimális Markdown-megjelenítő (címsor, felsorolás, félkövér). Előbb mindent
+// escape-elünk, így a modell kimenete nem tud HTML-t becsempészni az oldalba.
+// A classFor minden sorhoz adhat egy CSS-osztályt (a változások kiemeléséhez).
+function renderMarkdown(markdown, classFor = () => "") {
+  const inline = (text) => escapeHtml(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  const attr = (text) => { const name = classFor(text); return name ? ` class="${name}"` : ""; };
+  const html = [];
+  let inList = false;
+  const closeList = () => { if (inList) { html.push("</ul>"); inList = false; } };
+  for (const raw of markdown.split("\n")) {
+    const line = raw.trim();
+    const heading = line.match(/^(#{1,3})\s+(.*)$/);
+    const bullet = line.match(/^[-*•]\s+(.*)$/);
+    if (bullet) {
+      if (!inList) { html.push("<ul>"); inList = true; }
+      html.push(`<li${attr(bullet[1])}>${inline(bullet[1])}</li>`);
+      continue;
+    }
+    closeList();
+    if (heading) html.push(`<h${heading[1].length}${attr(heading[2])}>${inline(heading[2])}</h${heading[1].length}>`);
+    else if (line) html.push(`<p${attr(line)}>${inline(line)}</p>`);
+  }
+  closeList();
+  return html.join("");
+}
+
+// Két sor akkor „ugyanaz”, ha a jelölések és a szóközök nélkül megegyezik.
+function normalizeLine(text) {
+  return text.replace(/\*\*/g, "").replace(/^[#\-*•\s]+/, "").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function lineSet(markdown) {
+  return new Set(markdown.split("\n").map(normalizeLine).filter(Boolean));
+}
+
+function download(filename, text) {
+  const link = el("a");
+  link.href = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+// PDF: a böngésző nyomtatási nézetében csak a kiválasztott dokumentum látszik,
+// onnan „Mentés PDF-ként”. Így nem kell hozzá szerveroldali PDF-készítő.
+//
+// A böngésző a saját élőfejébe/élőlábába kiírná a lap címét és a webcímet (localhost:8000);
+// ezt csak 0-s lapmargóval lehet elkerülni. A margót ezért egy táblázat fej- és láblécében lévő
+// üres sáv adja, mert a táblázat fejlécét és láblécét a böngésző minden nyomtatott oldalon megismétli.
+function printDocument(markdown, title) {
+  const spacer = '<tr><td><div class="print-space"></div></td></tr>';
+  $("print-root").innerHTML =
+    `<table class="print-page"><thead>${spacer}</thead><tfoot>${spacer}</tfoot>` +
+    `<tbody><tr><td>${renderMarkdown(markdown)}</td></tr></tbody></table>`;
+  // A „Mentés PDF-ként” ezt ajánlja fel fájlnévnek.
+  const previousTitle = document.title;
+  document.title = title;
+  window.print();
+  document.title = previousTitle;
+}
+
+function documentTitle(kind, markdown) {
+  const name = (markdown.match(/^#\s+(.+)$/m) || [])[1];
+  return name ? `${kind} – ${name.replace(/[*_`]/g, "").trim()}` : kind;
+}
+
+function reveal(node, block = "start") {
+  if ($("follow").checked) node.scrollIntoView({ behavior: "smooth", block });
+}
+
+// --- lebegő állapotsáv ----------------------------------------------------
+
+function ticker(text, mode) {
+  clearTimeout(state.tickerTimer);
+  const bar = $("ticker");
+  bar.hidden = false;
+  bar.dataset.mode = mode;
+  $("ticker-text").textContent = text;
+  $("ticker-scores").textContent = state.scores.join(" → ");
+  if (mode !== "running") state.tickerTimer = setTimeout(() => { bar.hidden = true; }, 8000);
+}
+
+// --- ügynöksáv ------------------------------------------------------------
+
+// Az első három ügynök egy sorban, a hurokban dolgozó három pedig közös keretben.
+function drawPipeline() {
+  const pipeline = $("pipeline");
+  pipeline.replaceChildren();
+  const loop = el("div", "loop-group");
+  loop.append(el("span", "loop-tag", "HUROK"));
+  AGENTS.forEach((agent, index) => {
+    const box = el("div", "agent");
+    box.id = `agent-${agent.id}`;
+    box.dataset.number = String(index + 1);
+    box.append(
+      el("span", "num", String(index + 1)),
+      el("span", "time"),
+      el("div", "name", agent.name),
+      el("div", "role", agent.role),
+      el("div", "detail"),
+    );
+    const target = agent.loop ? loop : pipeline;
+    if (target === loop ? loop.children.length > 1 : index > 0) target.append(el("span", "connector", "→"));
+    target.append(box);
+  });
+  pipeline.append(el("span", "connector", "→"), loop);
+}
+
+function setAgent(id, status, detail, timeText) {
+  const box = $(`agent-${id}`);
+  if (!box) return;
+  box.classList.remove("running", "done");
+  if (status) box.classList.add(status);
+  box.querySelector(".num").textContent = status === "done" ? "✓" : box.dataset.number;
+  box.querySelector(".detail").textContent = detail || "";
+  const time = box.querySelector(".time");
+  if (status === "running") {
+    state.started[id] = performance.now();
+    time.textContent = "";
+  } else if (status === "done") {
+    time.textContent = timeText || (state.started[id] ? seconds(performance.now() - state.started[id]) : "");
+  } else {
+    time.textContent = "";
+  }
+}
+
+function resetRunView({ keepRecommendations }) {
+  drawPipeline();
+  $("run-error").textContent = "";
+  $("round-label").textContent = "";
+  if (!keepRecommendations) $("recommendations").replaceChildren();
+  for (const id of ["match-card", "rounds-card", "result-card"]) $(id).hidden = true;
+  $("rounds").replaceChildren();
+  $("match-table").querySelector("tbody").replaceChildren();
+  state.result = null;
+  state.scores = [];
+  state.started = {};
+  state.runStarted = performance.now();
+}
+
+// --- állásfelderítés ------------------------------------------------------
+
+function showRecommendations(event) {
+  const list = $("recommendations");
+  list.replaceChildren();
+  if (!event.jobs.length) {
+    list.append(el("p", "hint", state.webSearch
+      ? "Nem találtam hirdetést ezen az oldalon. Próbálj másik keresőszót vagy a cég „Karrier” oldalának címét."
+      : "Nem találtam hirdetést az értesítőkben."));
+    return;
+  }
+  list.append(el("p", "hint", `${event.total} hirdetésből a legjobb ${event.jobs.length}:`));
+  for (const job of event.jobs) {
+    const card = el("div", "job");
+    const info = el("div");
+    const meta = el("div", "meta", [job.company, job.location].filter(Boolean).join(" · "));
+    if (job.source === "web") {
+      const link = el("a", "", "megnyitás ↗");
+      link.href = safeHref(job.url);
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      meta.append(meta.textContent ? " · " : "", link);
+    }
+    info.append(el("div", "title", job.title), meta, el("div", "reason", job.reason));
+    const choose = el("button", "button", "Ezt választom");
+    choose.addEventListener("click", () => selectJob(job, card));
+    const score = el("div", "score", String(job.score));
+    score.title = "Gyors illeszkedési pontszám (0–100)";
+    card.append(score, info, choose);
+    list.append(card);
+  }
+}
+
+async function selectJob(job, card) {
+  document.querySelectorAll(".job").forEach((node) => node.classList.remove("selected"));
+  card.classList.add("selected");
+  state.selectedJob = job;
+  $("form-error").textContent = "";
+  if (job.source === "web") {
+    // A böngészőügynök megnyitja a hirdetés oldalát, és kiolvassa a szövegét.
+    const posting = $("posting-text");
+    posting.value = "";
+    posting.placeholder = "A böngészőügynök beolvassa a hirdetést…";
+    card.classList.add("loading");
+    try {
+      const page = await api("/api/postings/fetch", { url: job.url });
+      if (state.selectedJob !== job) return;
+      posting.value = page.text;
+      if (!page.is_job_posting) $("form-error").textContent = "Ez az oldal nem tűnik egyetlen hirdetésnek – nézd át a szöveget.";
+    } catch (error) {
+      if (state.selectedJob === job) $("form-error").textContent = `${error.message} Nyisd meg a hirdetést, és másold be a szövegét.`;
+    } finally {
+      card.classList.remove("loading");
+      posting.placeholder = "A hirdetés teljes szövege.";
+    }
+    return;
+  }
+  try {
+    $("posting-text").value = (await api(`/api/postings/${encodeURIComponent(job.id)}`)).text;
+  } catch {
+    // Az értesítő csak címet és linket tartalmaz; a teljes szöveget a felhasználó másolja be.
+    $("posting-text").value = "";
+    $("form-error").textContent = "Ehhez a hirdetéshez nincs elmentett szöveg – nyisd meg a LinkedInen, és másold be.";
+  }
+}
+
+function showBrowserStep(event) {
+  const item = el("li");
+  const page = el("span", "page");
+  const link = el("a", "", event.title || event.url);
+  link.href = safeHref(event.url);
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.title = `${event.url} – ${event.note}`;
+  page.append(link);
+  item.append(el("span", "step", `${event.step}.`), page, el("span", "found", `+${event.found} hirdetés`));
+  $("browser-log").append(item);
+}
+
+// --- követelmények és illesztés --------------------------------------------
+
+function showAnalysis({ analysis }) {
+  const card = $("match-card");
+  card.hidden = false;
+  $("analysis-meta").textContent =
+    `${analysis.title}${analysis.company ? " – " + analysis.company : ""} · szint: ${analysis.level} · ` +
+    `nyelv: ${analysis.language} · kulcsszavak: ${analysis.keywords.join(", ") || "–"}`;
+  $("match-summary").textContent = "";
+  const body = $("match-table").querySelector("tbody");
+  body.replaceChildren();
+  for (const requirement of analysis.requirements) {
+    const row = el("tr");
+    row.id = `req-${requirement.id}`;
+    const kind = el("td");
+    kind.append(el("span", `pill ${requirement.kind}`, KIND_LABEL[requirement.kind]));
+    const pending = el("td", "pending", "…");
+    pending.colSpan = 3;
+    row.append(el("td", "", requirement.text), kind, pending);
+    body.append(row);
+  }
+  reveal(card);
+}
+
+function showMatch({ table }) {
+  $("match-summary").textContent = table.summary;
+  for (const match of table.rows) {
+    const row = $(`req-${match.requirement_id}`);
+    if (!row) continue;
+    row.lastChild.remove();
+    const status = el("td");
+    status.append(el("span", `pill ${match.status}`, STATUS_LABEL[match.status]));
+    row.append(status, el("td", "", match.evidence || "–"), el("td", "", match.suggestion));
+  }
+}
+
+// --- körök: író → tényellenőr → HR-kritikus --------------------------------
+
+function roundCard(round) {
+  let card = $(`round-${round}`);
+  if (card) return card;
+  const rounds = $("rounds");
+  if (rounds.children.length) rounds.append(el("div", "arrow", "→"));
+  card = el("div", "round pending");
+  card.id = `round-${round}`;
+  const head = el("div", "head");
+  const gauge = el("div", "gauge");
+  gauge.append(el("span", "", "…"));
+  const heading = el("div");
+  heading.append(el("div", "title", `${round}. kör`), el("p", "summary", "Folyamatban…"));
+  head.append(gauge, heading);
+  card.append(head);
+  rounds.append(card);
+  return card;
+}
+
+// Egy kör kártyáján belül az egyes ügynökök munkája külön blokkban jelenik meg.
+function stage(round, agent) {
+  const card = roundCard(round);
+  let block = card.querySelector(`[data-stage="${agent}"]`);
+  if (!block) {
+    block = el("div", "stage");
+    block.dataset.stage = agent;
+    block.append(el("div", "stage-title", AGENT_NAME[agent]));
+    card.append(block);
+  }
+  return block;
+}
+
+function startRound({ round }) {
+  $("round-label").textContent = `${round}. kör`;
+  for (const id of ["writer", "fact_checker", "critic"]) setAgent(id, "", "");
+  const card = roundCard(round);
+  $("rounds-card").hidden = false;
+  if (round === 1) reveal($("rounds-card"));
+  else reveal(card, "nearest");
+}
+
+function showPlanted(event) {
+  stage(event.round, "fact_checker").append(
+    el("div", "planted", `Demó – szándékosan beültetett, kitalált állítás az író tervezetében: „${event.text}”`),
+  );
+}
+
+function showWriterRemoved(event) {
+  const block = stage(event.round, "writer");
+  block.append(el("div", "hint", "Kihagyva az eredetiből (az író szerint nincs köze a hirdetéshez):"));
+  for (const item of event.items) {
+    const row = el("div", "omitted");
+    row.append(el("span", "", item.text), el("span", "why", item.reason));
+    block.append(row);
+  }
+}
+
+function showFactcheck(event) {
+  const block = stage(event.round, "fact_checker");
+  for (const item of event.wrongly_removed || []) {
+    const row = el("div", "restore");
+    row.append(el("span", "", "Tévesen kihagyva, vissza kell tenni: "), el("strong", "", item.text), el("span", "why", item.reason));
+    block.append(row);
+  }
+  for (const issue of event.letter_issues || []) {
+    block.append(el("div", "restore", `Levél – javítandó a következő körben: ${issue}`));
+  }
+  if (!event.unsupported.length) {
+    block.append(el("div", "fc-ok", "Minden állítás visszakereshető az eredeti önéletrajzban."));
+    return;
+  }
+  for (const claim of event.unsupported) {
+    const removed = el("div", "removed");
+    removed.append(
+      el("span", "", `Törölve (${claim.where === "cv" ? "önéletrajz" : "levél"}): `),
+      el("del", "", claim.text),
+      el("span", "why", claim.reason),
+    );
+    block.append(removed);
+  }
+}
+
+function showReview(event) {
+  state.scores.push(event.overall);
+  const card = roundCard(event.round);
+  const level = event.overall >= event.target ? "high" : event.overall >= 6 ? "mid" : "low";
+  card.className = `round ${level}`;
+  const gauge = card.querySelector(".gauge");
+  gauge.style.setProperty("--value", String(event.overall * 10));
+  gauge.title = `${event.overall} / 10`;
+  gauge.firstChild.textContent = String(event.overall);
+  card.querySelector(".summary").textContent = event.review.summary;
+
+  const block = stage(event.round, "critic");
+  for (const item of event.review.criteria) {
+    const criterion = el("div", "criterion");
+    const label = el("div", "label");
+    label.append(el("span", "", item.criterion), el("strong", "", String(item.score)));
+    const bar = el("div", "bar");
+    const fill = el("span");
+    fill.style.width = `${item.score * 10}%`;
+    bar.append(fill);
+    criterion.append(label, bar, el("div", "why", item.reasoning));
+    block.append(criterion);
+  }
+  if (event.review.improvements.length) {
+    const list = el("ul");
+    for (const improvement of event.review.improvements) list.append(el("li", "", improvement));
+    block.append(el("div", "hint", "Javaslatok az írónak a következő körre:"), list);
+  }
+  $("ticker-scores").textContent = state.scores.join(" → ");
+}
+
+// --- kész anyag -----------------------------------------------------------
+
+function showResult(event) {
+  state.result = event;
+  const card = $("result-card");
+  card.hidden = false;
+
+  // Változások: az igazítottban kiemeljük, ami az eredetiben nem szerepelt szó szerint,
+  // az eredetiben pedig azt, ami az igazítottból kimaradt.
+  const original = $("cv-text").value;
+  const originalLines = lineSet(original);
+  const tailoredLines = lineSet(event.cv_markdown);
+  $("original-cv").innerHTML = renderMarkdown(original, (line) => (tailoredLines.has(normalizeLine(line)) ? "" : "dropped"));
+  $("tailored-cv").innerHTML = renderMarkdown(event.cv_markdown, (line) => (originalLines.has(normalizeLine(line)) ? "" : "added"));
+  const added = [...tailoredLines].filter((line) => !originalLines.has(line)).length;
+  const dropped = [...originalLines].filter((line) => !tailoredLines.has(line)).length;
+  $("diff-stats").textContent = `${added} új vagy átírt sor · ${dropped} kimaradt sor`;
+  const omitted = $("omitted");
+  omitted.replaceChildren();
+  const restoredItems = event.restored_items || [];
+  if (event.removed_items.length || event.still_missing.length || restoredItems.length) {
+    omitted.append(el("div", "stage-title", "Kihagyott elemek az eredetiből"));
+    if (!event.removed_items.length) omitted.append(el("div", "omitted", "Az író semmit nem hagyott ki."));
+    for (const item of event.removed_items) {
+      const row = el("div", "omitted");
+      row.append(el("span", "", item.text), el("span", "why", item.reason));
+      omitted.append(row);
+    }
+    for (const item of restoredItems) {
+      const row = el("div", "restore");
+      row.append(el("span", "", "A modell kihagyta, a kód szó szerint visszaírta: "), el("strong", "", item.text));
+      omitted.append(row);
+    }
+    for (const item of event.still_missing) {
+      const row = el("div", "restore");
+      row.append(el("span", "", "Kapcsolódik a hirdetéshez, mégis kimaradt – tedd vissza kézzel: "), el("strong", "", item.text));
+      omitted.append(row);
+    }
+  }
+
+  $("letter").innerHTML = renderMarkdown(event.cover_letter_markdown);
+  // Ha a levél a körök után is túl rövid, vagy a saját levél egy gondolata kimaradt: jól látható jelzés.
+  for (const warning of event.letter_warnings || []) {
+    $("letter").prepend(el("div", "restore", `Figyelem: ${warning} Nézd át, vagy futtasd újra.`));
+  }
+  const gaps = $("gaps");
+  gaps.replaceChildren();
+  if (!event.gaps.length) gaps.append(el("li", "", "Minden követelményre van bizonyíték az önéletrajzban."));
+  for (const gap of event.gaps) {
+    const item = el("li");
+    const head = el("div", "row");
+    head.append(
+      el("span", `pill ${gap.status}`, STATUS_LABEL[gap.status]),
+      el("span", `pill ${gap.kind}`, KIND_LABEL[gap.kind]),
+      el("strong", "", gap.requirement),
+    );
+    item.append(head, el("div", "suggestion", gap.suggestion));
+    gaps.append(item);
+  }
+  $("gaps-count").textContent = event.gaps.length ? String(event.gaps.length) : "";
+
+  // A megtartott változat a legjobb kör eredménye, nem feltétlenül az utolsóé.
+  const final = event.final_score ?? event.scores[event.scores.length - 1];
+  const kept = final !== event.scores[event.scores.length - 1] ? ` · a legjobb (${final} pontos) változat maradt` : "";
+  $("round-label").textContent = event.reached_target
+    ? `Kész: ${event.scores.join(" → ")} (elérte a ${event.target}-at)${kept}`
+    : `Kész: ${event.scores.join(" → ")} (a ${event.target} pontot nem érte el a megengedett körökben)${kept}`;
+  reveal(card);
+}
+
+// --- eseményfolyam --------------------------------------------------------
+
+const HANDLERS = {
+  agent_start: (e) => {
+    setAgent(e.agent, "running", e.detail);
+    ticker(`${e.round ? `${e.round}. kör · ` : ""}${AGENT_NAME[e.agent]} – ${e.detail}`, "running");
+  },
+  agent_done: (e) => {
+    setAgent(e.agent, "done", e.detail);
+    if (e.agent === "scout") state.scout = { detail: e.detail, time: $("agent-scout").querySelector(".time").textContent };
+    if (e.agent === "writer" && e.round) stage(e.round, "writer").append(el("div", "note", e.detail));
+  },
+  browser_step: showBrowserStep,
+  round_start: startRound,
+  recommendations: showRecommendations,
+  analysis: showAnalysis,
+  match: showMatch,
+  planted: showPlanted,
+  factcheck: showFactcheck,
+  writer_removed: showWriterRemoved,
+  final_check: (e) => {
+    const cards = document.querySelectorAll(".round");
+    if (!cards.length) return;
+    const round = cards[cards.length - 1].id.replace("round-", "");
+    const block = stage(round, "fact_checker");
+    if (!e.unsupported.length) { block.append(el("div", "fc-ok", "Záró ellenőrzés a végleges anyagon: minden állítás igazolható.")); return; }
+    for (const claim of e.unsupported) {
+      const removed = el("div", "removed");
+      removed.append(el("span", "", "Záró ellenőrzés – törölve: "), el("del", "", claim.text), el("span", "why", claim.reason));
+      block.append(removed);
+    }
+  },
+  auto_restored: (e) => {
+    const cards = document.querySelectorAll(".round");
+    if (!cards.length) return;
+    const block = stage(cards[cards.length - 1].id.replace("round-", ""), "fact_checker");
+    for (const item of e.items) {
+      const row = el("div", "restore");
+      row.append(el("span", "", "A modell nem tette vissza, a kód szó szerint visszaírta: "), el("strong", "", item.text));
+      block.append(row);
+    }
+  },
+  review: showReview,
+  result: showResult,
+  error: (e) => { $("run-error").textContent = e.message; },
+};
+
+function listen(runId, buttons) {
+  if (state.stream) state.stream.close();
+  buttons.forEach((button) => { button.disabled = true; });
+  const finish = (errorMessage) => {
+    stream.close();
+    buttons.forEach((button) => { button.disabled = false; });
+    document.querySelectorAll(".agent.running").forEach((node) => node.classList.remove("running"));
+    if (errorMessage) ticker(errorMessage, "error");
+    else ticker(`Kész · ${seconds(performance.now() - state.runStarted)}`, "done");
+  };
+  const stream = new EventSource(`/api/runs/${runId}/events`);
+  state.stream = stream;
+  stream.onmessage = (message) => {
+    const event = JSON.parse(message.data);
+    if (HANDLERS[event.type]) HANDLERS[event.type](event);
+    if (event.type === "run_done") finish();
+    if (event.type === "error") finish(event.message);
+  };
+  stream.onerror = () => {
+    $("run-error").textContent = "Megszakadt a kapcsolat a szerverrel.";
+    finish("Megszakadt a kapcsolat a szerverrel.");
+  };
+}
+
+// --- indulás --------------------------------------------------------------
+
+async function init() {
+  drawPipeline();
+
+  const config = await api("/api/config");
+  const badge = $("mode");
+  badge.textContent = config.mode === "mock"
+    ? "Mock mód · szabályalapú ügynökök, nem AI"
+    : `Élő · ${config.mode === "omniroute" ? "OmniRoute · " : ""}${config.model}`;
+  badge.title = `Ügynökök: ${config.mode} · böngésző: ${config.browser}`;
+  badge.classList.toggle("mock", config.mode === "mock");
+  for (const region of config.regions || []) {
+    $("filter-region").append(new Option(region.label, region.id));
+  }
+  $("max-rounds").textContent = config.max_rounds;
+  $("target").textContent = config.target_score;
+
+  // Demó önéletrajzok szakmák szerint csoportosítva; a választás a javasolt keresőszót is kitölti.
+  const demoSelect = $("demo-cvs");
+  const demoCvs = new Map();
+  const groups = new Map();
+  for (const cv of await api("/api/demo/cvs")) {
+    demoCvs.set(cv.id, cv);
+    if (!groups.has(cv.group)) {
+      const group = document.createElement("optgroup");
+      group.label = cv.group;
+      groups.set(cv.group, group);
+      demoSelect.append(group);
+    }
+    groups.get(cv.group).append(new Option(cv.label, cv.id));
+  }
+  demoSelect.addEventListener("change", () => {
+    const cv = demoCvs.get(demoSelect.value);
+    if (!cv) return;
+    $("cv-text").value = cv.text;
+    $("cv-note").textContent = "";
+    $("web-keyword").value = cv.keyword;
+    demoSelect.classList.add("selected");
+  });
+  const clearDemo = () => { demoSelect.value = ""; demoSelect.classList.remove("selected"); };
+
+  $("letter-file").addEventListener("change", async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    $("form-error").textContent = "";
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      $("letter-note").textContent = `„${file.name}” beolvasása…`;
+      const parsed = await api("/api/cv/parse", { filename: file.name, content_base64: btoa(binary), kind: "letter" });
+      $("own-letter").value = parsed.text;
+      $("letter-note").textContent = `„${file.name}” betöltve – a HIRED ezt igazítja majd a kiválasztott hirdetéshez.`;
+    } catch (error) {
+      $("letter-note").textContent = "";
+      $("form-error").textContent = error.message;
+    }
+    event.target.value = "";
+  });
+
+  $("cv-file").addEventListener("change", async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    $("form-error").textContent = "";
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      $("cv-note").textContent = `„${file.name}” beolvasása és átalakítása…`;
+      const parsed = await api("/api/cv/parse", { filename: file.name, content_base64: btoa(binary) });
+      $("cv-text").value = parsed.text;
+      const how = parsed.method === "ai"
+        ? "a modell rendezte, a kód ellenőrizte, hogy szó szerint egyezik az eredetivel"
+        : "szabályok alapján";
+      $("cv-note").textContent = parsed.converted
+        ? `„${file.name}” Markdownná alakítva (${how}) – nézd át, és javítsd, ha valami elcsúszott.`
+        : `„${file.name}” betöltve.`;
+      clearDemo();
+    } catch (error) {
+      $("form-error").textContent = error.message;
+    }
+    event.target.value = "";
+  });
+
+  const buttons = [$("discover"), $("discover-keyword"), $("discover-url"), $("apply")];
+
+  // Állásfelderítés: az értesítő e-mailekből, vagy a böngészőügynökkel egy weboldalról.
+  async function discover(path, body, web) {
+    $("form-error").textContent = "";
+    if (!$("cv-text").value.trim()) { $("form-error").textContent = "Előbb adj meg egy önéletrajzot."; return; }
+    resetRunView({ keepRecommendations: false });
+    $("browser-log").replaceChildren();
+    state.selectedJob = null;
+    state.scout = null;
+    state.webSearch = web;
+    try {
+      listen((await api(path, { cv_text: $("cv-text").value, ...body })).run_id, buttons);
+    } catch (error) {
+      $("form-error").textContent = error.message;
+    }
+  }
+
+  $("discover").addEventListener("click", () => discover("/api/discover", {}, false));
+  const searchFilters = () => ({
+    region: $("filter-region").value,
+    city: $("filter-city").value.trim(),
+    work_mode: $("filter-work-mode").value,
+    hours: $("filter-hours").value,
+  });
+  const searchKeyword = () => {
+    const keyword = $("web-keyword").value.trim();
+    if (!keyword) { $("form-error").textContent = "Írj be egy keresőszót."; return; }
+    discover("/api/discover/web", { keyword, filters: searchFilters() }, true);
+  };
+  const searchUrl = () => {
+    const url = $("web-url").value.trim();
+    if (!url) { $("form-error").textContent = "Add meg az oldal címét."; return; }
+    discover("/api/discover/web", { url, filters: searchFilters() }, true);
+  };
+  $("discover-keyword").addEventListener("click", searchKeyword);
+  $("discover-url").addEventListener("click", searchUrl);
+  $("web-keyword").addEventListener("keydown", (event) => { if (event.key === "Enter") searchKeyword(); });
+  $("web-url").addEventListener("keydown", (event) => { if (event.key === "Enter") searchUrl(); });
+
+  $("apply").addEventListener("click", async () => {
+    $("form-error").textContent = "";
+    if (!$("cv-text").value.trim()) { $("form-error").textContent = "Előbb adj meg egy önéletrajzot."; return; }
+    if (!$("posting-text").value.trim()) { $("form-error").textContent = "Válassz hirdetést, vagy másold be a szövegét."; return; }
+    resetRunView({ keepRecommendations: true });
+    // Ha a hirdetés az állásfelderítésből jött, az első ügynök munkája látszódjon tovább.
+    if (state.selectedJob && state.scout) setAgent("scout", "done", state.scout.detail, state.scout.time);
+    reveal($("agents-card"));
+    try {
+      const run = await api("/api/apply", {
+        cv_text: $("cv-text").value,
+        projects: $("projects").value,
+        cover_letter: $("own-letter").value,
+        posting_text: $("posting-text").value,
+        title_hint: state.selectedJob ? state.selectedJob.title : "",
+        company_hint: state.selectedJob ? state.selectedJob.company : "",
+        plant_fabrication: $("plant").checked,
+      });
+      listen(run.run_id, buttons);
+    } catch (error) {
+      $("form-error").textContent = error.message;
+    }
+  });
+
+  $("tabs").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-tab]");
+    if (!button) return;
+    $("tabs").querySelectorAll("button").forEach((node) => node.classList.toggle("active", node === button));
+    document.querySelectorAll(".tab-panel").forEach((panel) => { panel.hidden = panel.dataset.panel !== button.dataset.tab; });
+  });
+
+  $("diff-toggle").addEventListener("change", (event) => {
+    $("compare").classList.toggle("show-diff", event.target.checked);
+  });
+
+  $("download-cv").addEventListener("click", () => state.result && download("oneletrajz_igazitott.md", state.result.cv_markdown));
+  $("download-letter").addEventListener("click", () => state.result && download("motivacios_level.md", state.result.cover_letter_markdown));
+  $("print-cv").addEventListener("click", () => state.result && printDocument(
+    state.result.cv_markdown, documentTitle("Önéletrajz", state.result.cv_markdown)));
+  $("print-letter").addEventListener("click", () => state.result && printDocument(
+    state.result.cover_letter_markdown, documentTitle("Motivációs levél", state.result.cv_markdown)));
+}
+
+init().catch((error) => { $("run-error").textContent = `Nem sikerült betölteni a felületet: ${error.message}`; });

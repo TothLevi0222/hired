@@ -1,0 +1,148 @@
+# HIRED
+
+**H**opefully **I**'ll **R**eally be **E**mploye**D** – többügynökös jelentkezés-asszisztens álláskeresőknek.
+
+Bemásolod az álláshirdetést és az önéletrajzodat, és kapsz egy hirdetéshez igazított önéletrajzot, egy motivációs levelet, egy hiánylistát és körönkénti toborzói pontszámot. A részletes terv: [HIRED – projektösszefoglaló.pdf](HIRED%20–%20projektösszefoglaló.pdf).
+
+## Gyors indítás
+
+Kell hozzá [uv](https://docs.astral.sh/uv/) (és Python 3.11+).
+
+```bash
+uv sync
+```
+
+```bash
+uv run python -m uvicorn hired.server:app --reload
+```
+
+Utána: <http://localhost:8000>
+
+A böngészőügynökhöz (JavaScripttel renderelt karrieroldalak) opcionálisan Playwright:
+
+```bash
+uv sync --extra browser
+```
+
+Ha nincs telepítve, a böngészőügynök sima HTTP-vel tölti le az oldalakat – a Profession.hu így is működik. Playwrighttal a gépen lévő Edge-et vagy Chrome-ot is tudja használni, külön Chromium-letöltés nélkül.
+
+Tesztek:
+
+```bash
+uv run python -m pytest
+```
+
+## Indítás egy új gépen (GitHubról letöltve)
+
+A `.env` fájl (benne a kulcsokkal) **nem kerül fel a GitHubra**, ezért egy friss letöltés kulcs nélkül, **mock módban** indul: minden működik, csak szabályalapú ügynökökkel. Éles (AI) módhoz mindenkinek saját beállítás kell:
+
+1. **Alap:** [uv](https://docs.astral.sh/uv/) és Python 3.11+ (Windowson a python.org-ról telepített, aláírt Python; az uv saját Pythonját az intelligens alkalmazásvezérlés letilthatja). Utána `uv sync`.
+2. **Éles mód – a két lehetőség közül egy:**
+   - **OmniRoute (ingyenes szolgáltatókkal is működik):** `npm install -g omniroute`, majd `omniroute serve`, a megnyíló felületen (<http://localhost:20128>) a szolgáltatók bekötése és egy API-kulcs létrehozása. A `.env`-be (minta: `.env.example`): `OMNIROUTE_BASE_URL=http://localhost:20128/v1`, `OMNIROUTE_API_KEY=…`, `OMNIROUTE_MODEL=auto/claude-sonnet`.
+   - **Közvetlenül Claude:** `ANTHROPIC_API_KEY=…` a `.env`-be – ehhez nem kell OmniRoute.
+3. **Indítás Windowson:** `start_hired.bat` (érdemes asztali parancsikont csinálni rá, ikon: `web/assets/hired.ico`). Az indító:
+   - ha a `.env` az OmniRoute-ot használja és az nem fut, elindítja egy külön „OmniRoute” ablakban, és megvárja (ha nincs telepítve, ezt kiírja, és elmondja, mi a teendő);
+   - elindítja a HIRED-et, és megnyitja a böngészőt; a HIRED induláskor „bemelegíti” az OmniRoute-ot, mert annak az indulás utáni első kérése kb. egy percig beragad.
+
+Mindkét ablakot (HIRED és OmniRoute) hagyd nyitva, amíg használod.
+
+## Két üzemmód
+
+| Mód | Mikor fut | Mire jó |
+|---|---|---|
+| **mock** | ha nincs API-kulcs (ez az alapértelmezés) | Szabályalapú, **nem AI** ügynökök: kulcsszó-egyeztetés és sablonok. A kritikus pontszáma itt a tervezet mérhető jellemzőiből számolt érték (kulcsszavak aránya és helye, számszerű adatok, a levél személyre szabottsága stb.), tehát anyagonként más, de mechanikus mérés, nem toborzói ítélet. A karmester és a felület fejlesztéséhez, tesztekhez, és tartaléknak, ha a demón nincs hálózat. |
+| **omniroute** | ha meg van adva az `OMNIROUTE_BASE_URL` | Valódi modellhívások az [OmniRoute](https://github.com/diegosouzapw/OmniRoute) AI-gatewayen keresztül (OpenAI-kompatibilis `/chat/completions`). A gateway választja ki a szolgáltatót, és vált tartalékmodellre. A kimenetet a HIRED a Pydantic-sémával ellenőrzi, hibánál egyszer visszaküldi javításra. |
+| **claude** | ha van `ANTHROPIC_API_KEY` | Valódi modellhívások közvetlenül az Anthropic SDK-val, strukturált (Pydantic-sémás) kimenettel. |
+
+Az éles módhoz másold le a `.env.example` fájlt `.env` néven, és írd bele a kulcsot. A `.env` nincs verziókezelve – **kulcsot soha ne commitoljatok**.
+
+> Az éles (claude) mód kódja megvan, de API-kulcs hiányában még **nem volt kipróbálva** – az első éles futásnál számítsatok prompt- és sémafinomításra.
+
+## Felépítés
+
+```
+hired/
+  orchestrator.py    karmester: sorrend, körök, pontszám, események
+  agents/            a hat ügynök (rendszerprompt + függvény)
+    scout.py           állásfelderítő – hirdetések az értesítő e-mailekből
+    browser_scout.py   böngészőügynök – hirdetések weboldalakról, a kiválasztott hirdetés szövege
+    analyzer.py        hirdetéselemző – követelmények, kulcsszavak, szint
+    matcher.py         illesztő – gyors pontozás + illesztési tábla
+    writer.py          író – igazított önéletrajz és levél
+    fact_checker.py    tényellenőr – kitalált állítások kiszűrése (modell + kódszintű őr a hiányzó követelményekre)
+    critic.py          HR-kritikus – szempontonkénti 1–10 pont
+  rubrics.py         a kritikus szempontrendszere szintenként
+  models.py          az ügynökök közti adatszerkezetek (= a modell kimeneti sémái)
+  llm.py             közös LLM-réteg (OmniRoute / Claude)
+  mock_llm.py        szabályalapú helyettesítő ügynökök
+  sources.py         honnan jönnek az értesítő e-mailek (demó-postafiók / Gmail MCP)
+  browser.py         oldal megnyitása (Playwright vagy HTTP), pillanatkép, URL- és robots.txt-védelem
+  cv_parser.py       önéletrajz beolvasása; PDF (kéthasábos is) és Word (.docx) → Markdown
+  server.py          FastAPI: REST + élő eseményfolyam (SSE)
+web/                 a felület (sima HTML/CSS/JS, build nélkül)
+data/demo/           két kitalált önéletrajz, demó-postafiók, elmentett hirdetések
+tests/               a teljes folyamat mock módban + a végpontok
+```
+
+A folyamat: **állásfelderítő → hirdetéselemző → illesztő** egyszer fut, utána **író → tényellenőr → HR-kritikus** hurokban, legfeljebb 3 körig, vagy amíg az összpontszám el nem éri a 8-at. Az összpontszámot a kód számolja a szempontok átlagából, nem a modell.
+
+## Böngészőügynök: hirdetések weboldalakról
+
+A „2 Álláshirdetés” panelen:
+
+- **Keresés a Profession.hu-n:** beírsz egy keresőszót (pl. „junior python fejlesztő”), a böngészőügynök megnyitja a találati oldalt, és lapoz is, ha kell.
+- **Szűrők a keresés előtt:** megye vagy Budapest, település, munkavégzés (bejárós / online / mindkettő) és heti óraszám (teljes 40 óra / részmunkaidő 20–30 óra). A megyét, a távmunkát/hibridet és a munkaidőt a Profession.hu maga szűri; a települést és a bejárós munkát a böngészőügynök a találati listán (a település egyezését kódszinten is ellenőrizzük). Karrieroldalaknál minden szűrőt az ügynök alkalmaz.
+- **Oldal átnézése:** bármilyen találati oldal vagy egy cég karrieroldala (Greenhouse, Lever, Workable, saját oldal…) címe.
+
+Úgy dolgozik, mint egy böngészőügynök: megnyitja az oldalt, a modell megkapja a pillanatképét (cím, látható szöveg, **számozott linkek**), és eldönti, melyik link hirdetés, illetve merre menjen tovább (következő oldal, „Nyitott pozíciók”). A modell csak létező link sorszámára hivatkozhat, így kitalált webcím nem kerülhet a listába. A lépések élőben látszanak a felületen. Utána az illesztő gyors pontozással kiválasztja a legjobb hármat; az „Ezt választom” gombra az ügynök megnyitja a hirdetést, kiolvassa a tiszta szövegét, és onnan a megszokott folyamat jön: elemzés → illesztés → a feltöltött önéletrajz igazítása.
+
+Korlátok, szándékosan:
+
+- Csak nyilvános `http(s)` címet nyit meg (localhostot, belső hálózatot nem), és betartja az oldal `robots.txt`-jét.
+- Nem jelentkezik be, nem tölt ki űrlapot, nem jelentkezik helyetted.
+- **LinkedInt nem kezel:** a LinkedIn felhasználási feltételei tiltják az automatikus letöltést, és fióktiltással járhat.
+- Mock módban a hirdetéslinkeket URL-minta alapján ismeri fel (`/allas/`, `/jobs/`, Greenhouse, Lever…) – a Profession.hu-n ez jól működik, egyedi karrieroldalakon az éles (OmniRoute / Claude) mód sokkal megbízhatóbb.
+
+## Hamis információ elleni védelem és kihagyások
+
+Két alapszabály: **a HIRED soha nem tesz hamis vagy plusz információt az anyagba**, és **az eredetiből csak azt hagyhatja ki, aminek semmi köze a hirdetéshez**. Ezt több, egymásra épülő réteg biztosítja:
+
+1. **Író:** tiltólistát kap a hiányzó követelményekről (pl. heti óraszám, anyanyelv, keretrendszer, „érdeklődés”), és minden kihagyott eredeti elemet indoklással fel kell sorolnia.
+2. **Tényellenőr (modell):** soronként visszakeres minden állítást, a túlzó jelzőket kivágja, és jelzi, ha egy kapcsolódó eredeti elem kimaradt.
+3. **Kódszintű kényszerek:**
+   - a megjelölt állítás egyik dokumentumban sem maradhat benne (akkor sem, ha a modell rossz helyet jelölt meg);
+   - ami szó szerint benne van az eredetiben, azt nem lehet „kitaláltnak” minősíteni és törölni;
+   - a hiányzó követelmények jellegzetes kifejezései (technológianevek, rövidítések, szópárok) nem jelenhetnek meg;
+   - a tanulmányok, nyelvek, projektek és készségek elemei mindig visszakerülnek, ha kimaradtak;
+   - az eredeti önéletrajz **minden sorát** visszakeresi az igazított CV-ben: kell lennie egy olyan sornak, amely a tartalmas szavak (tőre vetítve) legalább 40%-át és minden nem-évszám számát hordozza – különben, ha az író kihagyásként sem jelezte, a sort visszaíratja. A tömörítés és az átfogalmazás így megengedett, a szó nélküli kihagyás és a megváltoztatott szám (pl. 400 → 4000) nem. A bemutatkozó bekezdést az író szabadon újraírhatja. Ha a hirdetés más nyelvű, mint az önéletrajz (fordítás), ez az összevetés nem működik, ott a tényellenőr modellje véd.
+   - ha a modell minden kérés ellenére sem teszi vissza a hiányzó sort, a végén **a kód írja vissza szó szerint**, az eredeti helyére (a saját munkahelye vagy szakasza alá). Mivel az eredetiből származik, nem lehet hamis.
+   - a végeredmény a **legjobb** változat, nem az utolsó: elsősorban az, amelyikből a legkevesebb kapcsolódó elem hiányzik, másodsorban a legmagasabb pontszámú.
+4. **Javító kör:** ha az utolsó körben is kimaradt valami kapcsolódó, jár még egy kör.
+5. **Záró ellenőrzés:** a végleges anyagon még egy független tényellenőrzés fut.
+
+A felületen minden törlés, kihagyás és visszatétel indoklással látszik. Modellel dolgozó rendszernél 100%-os garancia nincs, ezért a változások kiemelése (eredeti ↔ igazított) arra szolgál, hogy beküldés előtt át tudd nézni.
+
+## A demó-forgatókönyv a felületen
+
+1. **Bemenet:** a demó-listából „Pályakezdő fejlesztő – Szabó Lili” → „Állások keresése az értesítőkből” → öt ajánlat → „Ezt választom”.
+2. **Hiányelemzés:** „Jelentkezési anyag készítése” → megjelenik a követelménylista, majd az illesztési tábla (bizonyíték / részleges / hiányzik).
+3. **Hurok:** minden kör külön kártyát kap, amin sorban megjelenik az író változtatása, a tényellenőr eredménye és a HR-kritikus pontszáma szempontonkénti indoklással.
+4. **Tényellenőrzés:** pipáld be a „Demó: kitalált állítás beültetése” négyzetet. Ilyenkor a *karmester* tesz egy kitalált (pl. Kubernetes-) sort az író első tervezetébe, és a tényellenőrnek kell kidobnia. A felület kiírja, hogy az állítás beültetett – ezt a prezentáción is így érdemes mondani.
+5. **Eredmény:** eredeti és igazított önéletrajz egymás mellett, a változások kiemelve; levél, hiánylista, letöltés Markdownban vagy PDF-ben (a PDF gomb a böngésző nyomtatási nézetét nyitja meg, ott „Mentés PDF-ként”). Utána ugyanez a „Senior backend fejlesztő – Bálint Nagy” önéletrajzzal és a Senior Platform Engineer hirdetéssel: más szint, más szempontok.
+6. **Nem informatikai szakmák:** a demó-listában orvos, ápoló, gépészmérnök, építész, villanyszerelő, áruházi műszakvezető, könyvelő és tanár önéletrajza is van. A választás a keresőmezőbe beírja a szakmához illő Profession.hu-keresőszót, így szűrőkkel (pl. megye) azonnal élő hirdetéseket lehet keresni hozzá.
+
+Futás közben a lap magától az éppen készülő részhez görget (az „Automatikus görgetés” kapcsolóval kikapcsolható), alul pedig egy állapotsáv mutatja, melyik ügynök dolgozik és hol tart a pontszám. Mock módban az ügynökök gyorsak, ezért a lap hamar továbbgörget – ha az illesztési táblánál időzni szeretnétek, kapcsoljátok ki a görgetést, vagy növeljétek a `HIRED_MOCK_DELAY` értékét.
+
+## Nyitott kérdések
+
+- **Gmail MCP:** a terv szerint az állásfelderítő a valódi postafiókból olvas MCP-n keresztül. Most csak a demó-postafiók (`data/demo/inbox/*.eml`) van bekötve; a `GmailMcpInbox` a `sources.py`-ban üres váz. El kell dönteni, melyik Gmail MCP-szervert használjuk, és hogyan megy a hitelesítés.
+- **A hirdetés teljes szövege:** a LinkedIn-értesítő e-mail csak pozíciót, céget, helyszínt és linket tartalmaz, a hirdetés szövegét nem. Mivel a LinkedInről nem töltünk le semmit, a gyors pontozás csak a címből dolgozik, a kiválasztott hirdetés szövegét pedig a felhasználó másolja be (a demóban három hirdetéshez el van mentve: `data/demo/postings/`).
+- **Modell és sebesség:** az alapértelmezett modell `claude-opus-5-5`. Egy teljes futás akár 11 modellhívás; a 4 perces demóhoz érdemes kimérni, és ha lassú, a `HIRED_MODEL` változóval gyorsabb modellt választani.
+- **Feltöltött önéletrajzok:** a PDF-ből pozíció, betűméret és félkövér szedés alapján rakjuk össze a sorokat, a kéthasábos (oldalsávos) elrendezést hasábonként bontjuk szét. Éles módban ezután a modell rendezi Markdownná, de csak akkor fogadjuk el, ha kódszinten igazolható, hogy szó szerint egyezik a forrással (nincs új szó, és legfeljebb 2% maradt ki); különben a szabályalapú eredmény marad. Word (.docx) fájlból a stílusok és táblázatok alapján készül a Markdown. Szkennelt (képként mentett) PDF-et nem tud olvasni; az eredmény a felületen szerkeszthető.
+- **Letöltési formátum:** Markdown, illetve PDF a böngésző nyomtatási nézetéből. Kell-e DOCX?
+
+## Javasolt munkamegosztás (3 fő)
+
+1. **Ügynökök és promptok** – éles mód kipróbálása, a promptok és a szempontrendszer hangolása a két demó-önéletrajzon; hogy a pontszám tényleg nőjön körről körre.
+2. **Állásfelderítés és bemenet** – Gmail MCP-forrás, a demó-postafiók beállítása, PDF-önéletrajzok kezelése.
+3. **Felület, demó és prezentáció** – a webes felület csiszolása, letöltés, a demó-forgatókönyv begyakorlása, diák.

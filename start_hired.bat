@@ -1,0 +1,63 @@
+@echo off
+rem HIRED indito: elinditja a szervert, es megnyitja a feluletet a bongeszoben.
+rem Az ablakot hagyd nyitva, amig hasznalod; bezarasa leallitja a szervert.
+title HIRED
+cd /d "%~dp0"
+
+rem A Windows intelligens alkalmazasvezerlese letiltja az uv sajat (alairatlan) Pythonjat,
+rem ezert csak a gepre telepitett, alairt Pythont hasznaljuk.
+set UV_PYTHON_PREFERENCE=only-system
+
+rem OmniRoute (AI-gateway): csak akkor kell, ha a .env-ben be van allitva (OMNIROUTE_BASE_URL).
+rem A gep ujrainditasa utan nem fut, ezert ha nem figyel a portja, kulon (kis meretu) ablakban
+rem elinditjuk, es megvarjuk, amig kesz. Azt az ablakot hagyd nyitva, az maga a gateway.
+if not exist ".env" goto omniroute_done
+findstr /r /c:"^OMNIROUTE_BASE_URL=..*" ".env" >nul 2>nul
+if errorlevel 1 goto omniroute_done
+powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 20128 -State Listen -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"
+if not errorlevel 1 goto omniroute_done
+where omniroute >nul 2>nul
+if errorlevel 1 (
+    echo.
+    echo FIGYELEM: a .env az OmniRoute-ot hasznalna, de az "omniroute" parancs nincs telepitve.
+    echo Telepites: npm install -g omniroute   ^(utana: omniroute serve, es allitsd be a szolgaltatokat^)
+    echo Vagy torold az OMNIROUTE_ sorokat a .env-bol: ekkor a HIRED mock modban indul.
+    echo.
+    pause
+    goto omniroute_done
+)
+echo OmniRoute (AI-gateway) inditasa kulon ablakban...
+start "OmniRoute" /min /d "%USERPROFILE%" cmd /k omniroute serve --no-open
+powershell -NoProfile -Command "for ($i = 0; $i -lt 90; $i++) { if (Get-NetTCPConnection -LocalPort 20128 -State Listen -ErrorAction SilentlyContinue) { exit 0 }; Start-Sleep -Seconds 1 }; exit 1"
+if errorlevel 1 (
+    echo FIGYELEM: az OmniRoute 90 masodperc alatt sem indult el. Nezd meg az "OmniRoute" ablakot.
+) else (
+    echo OmniRoute fut.
+)
+:omniroute_done
+
+rem Ha a szerver mar fut, csak a bongeszot nyitjuk meg.
+powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) { exit 1 }"
+if errorlevel 1 (
+    start "" http://localhost:8000
+    exit /b
+)
+
+where uv >nul 2>nul
+if errorlevel 1 (
+    echo Az "uv" nincs telepitve vagy nincs a PATH-ban. Telepites: https://docs.astral.sh/uv/
+    pause
+    exit /b 1
+)
+
+rem A hatterben megvarjuk, amig a szerver valaszol, es akkor nyitjuk meg a bongeszot.
+start "" /min powershell -NoProfile -WindowStyle Hidden -Command "for ($i = 0; $i -lt 120; $i++) { try { Invoke-WebRequest http://localhost:8000/api/config -UseBasicParsing | Out-Null; Start-Process http://localhost:8000; break } catch { Start-Sleep -Milliseconds 500 } }"
+
+echo HIRED indul... A felulet: http://localhost:8000
+echo Leallitas: zard be ezt az ablakot, vagy nyomj Ctrl+C-t.
+echo.
+uv run python -m uvicorn hired.server:app --port 8000
+
+echo.
+echo A szerver leallt.
+pause
