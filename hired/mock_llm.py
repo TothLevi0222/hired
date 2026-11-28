@@ -89,26 +89,38 @@ def _level_of(text: str) -> str:
 
 # --- az egyes ügynökök helyettesítői --------------------------------------
 
+_JOB_LINK = re.compile(r"https?://\S*linkedin\.com/(?:comm/)?jobs/view/\S+")
+
+
 def _scout(inputs: dict[str, str]) -> JobLeadList:
-    """A demó-értesítők formátuma: cím / „cég · helyszín” / link, üres sorral elválasztva."""
+    """Értesítő-levelek: cím / cég (· helyszín) / [helyszín] / link, üres sorral elválasztva.
+
+    A demó-levelek „cég · helyszín” sort használnak; a valódi LinkedIn-értesítőkben a cég és a
+    helyszín külön sorban áll, a link pedig linkedin.com/comm/jobs/view/… alakú.
+    """
     jobs = []
+    seen: set[str] = set()
     for block in re.split(r"\n\s*\n", inputs["emails"]):
         lines = _lines(block)
-        url = next((re.search(r"https?://\S+", line) for line in lines if "linkedin.com/jobs" in line), None)
-        if not url or len(lines) < 3:
+        index = next((i for i, line in enumerate(lines) if _JOB_LINK.search(line)), None)
+        if index is None:
             continue
-        index = next(i for i, line in enumerate(lines) if "linkedin.com/jobs" in line)
-        if index < 2:
+        url = _JOB_LINK.search(lines[index]).group(0).rstrip(">)].,")
+        before = [line for line in lines[:index] if not line.lower().startswith(("feladó:", "tárgy:"))][-3:]
+        if len(before) < 2:
             continue
-        company, _, location = lines[index - 1].partition("·")
-        jobs.append(
-            JobLead(
-                title=lines[index - 2],
-                company=company.strip(),
-                location=location.strip(),
-                url=url.group(0),
-            )
-        )
+        if "·" in before[-1]:
+            company, _, location = before[-1].partition("·")
+            title = before[-2]
+        elif len(before) == 3:
+            title, company, location = before
+        else:
+            title, company, location = before[0], before[1], ""
+        key = url.split("?")[0]
+        if key in seen:
+            continue
+        seen.add(key)
+        jobs.append(JobLead(title=title.strip(), company=company.strip(), location=location.strip(), url=url))
     return JobLeadList(jobs=jobs)
 
 

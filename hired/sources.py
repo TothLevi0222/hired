@@ -1,14 +1,19 @@
 """Honnan jönnek az állásértesítő e-mailek.
 
-A terv szerint az állásfelderítő a felhasználó saját postafiókjából olvassa ki a
-LinkedIn-állásértesítőket MCP-n keresztül. A demóhoz egy helyi „postafiók” van
-(data/demo/inbox/*.eml), a Gmail-MCP-s forrás még nincs megírva.
+Két forrás van: a demóhoz egy helyi „postafiók” (data/demo/inbox/*.eml), élesben pedig a
+felhasználó saját postafiókja IMAP-on (Gmail, Outlook…), csak olvasásra. (Gmail-MCP helyett
+IMAP: ahhoz minden felhasználónak saját Google Cloud OAuth-alkalmazás kellene; az IMAP-hoz
+elég egy alkalmazásjelszó.)
 """
 
 from __future__ import annotations
 
 import email
 import email.policy
+import html
+import imaplib
+import re
+from datetime import date, timedelta
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -52,18 +57,118 @@ class FixtureInbox:
         return mails
 
 
-class GmailMcpInbox:
-    """TODO: valódi postafiók olvasása Gmail MCP-szerveren keresztül.
+class MailboxError(RuntimeError):
+    """A postafiók nem olvasható (rossz jelszó, nincs hálózat) – érthető üzenettel."""
 
-    Terv: keresés `from:jobalerts-noreply@linkedin.com newer_than:7d` szűrővel, majd a
-    találatok törzsének átadása az állásfelderítőnek. Ehhez kell egy elérhető Gmail
-    MCP-szerver és a felhasználó OAuth-hozzájárulása – ez még nincs eldöntve / bekötve.
+
+# Ismert szolgáltatók IMAP-címe az e-mail-cím domainje szerint.
+_IMAP_HOSTS = {
+    "gmail.com": "imap.gmail.com",
+    "googlemail.com": "imap.gmail.com",
+    "outlook.com": "outlook.office365.com",
+    "hotmail.com": "outlook.office365.com",
+    "live.com": "outlook.office365.com",
+    "freemail.hu": "imap.freemail.hu",
+    "citromail.hu": "imap.citromail.hu",
+    "yahoo.com": "imap.mail.yahoo.com",
+    "icloud.com": "imap.mail.me.com",
+}
+_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+_TAG = re.compile(r"<[^>]+>")
+
+
+def imap_host_for(address: str) -> str:
+    domain = address.rsplit("@", 1)[-1].strip().lower()
+    return _IMAP_HOSTS.get(domain, f"imap.{domain}" if domain else "")
+
+
+def _imap_date(day: date) -> str:  # az IMAP angol hónapneveket vár, a gép nyelvétől függetlenül
+    return f"{day.day:02d}-{_MONTHS[day.month - 1]}-{day.year}"
+
+
+def _text_of(message) -> str:
+    body = message.get_body(preferencelist=("plain", "html"))
+    if body is None:
+        return ""
+    text = body.get_content()
+    if body.get_content_type() == "text/html":
+        text = html.unescape(_TAG.sub(" ", re.sub(r"(?is)<(script|style).*?</\1>", " ", text)))
+        text = re.sub(r"[ \t]+", " ", text)
+        text = re.sub(r"\n\s*\n+", "\n\n", text)
+    return text.strip()[:8000]
+
+
+class ImapInbox:
+    """A felhasználó saját postafiókja (Gmail, Outlook…) IMAP-on, CSAK OLVASÁSRA.
+
+    Csak az állásértesítő-feladók leveleit keresi (alapból a LinkedIn-értesítőket) az utolsó
+    néhány napból; a leveleket nem jelöli olvasottnak, nem töröl és nem küld semmit. Gmailnél
+    „alkalmazásjelszó” kell (Google-fiók → Biztonság → Alkalmazásjelszavak), nem a fiók jelszava.
     """
 
-    name = "Gmail (MCP)"
+    name = "saját postafiók"
+
+    def __init__(
+        self,
+        address: str,
+        password: str,
+        host: str = "",
+        *,
+        senders: list[str] | None = None,
+        days: int | None = None,
+        max_mails: int = 25,
+        connect=None,
+    ) -> None:
+        self.address = address.strip()
+        self.password = password.replace(" ", "").strip()  # a Google szóközökkel mutatja az alkalmazásjelszót
+        self.host = (host.strip() or imap_host_for(self.address))
+        self.senders = senders or config.MAIL_SENDERS
+        self.days = days or config.MAIL_DAYS
+        self.max_mails = max_mails
+        self._connect = connect or (lambda host: imaplib.IMAP4_SSL(host, 993, timeout=20))
+        self.name = f"saját postafiók ({self.address})"
 
     def fetch(self) -> list[AlertEmail]:
-        raise NotImplementedError("A Gmail MCP-forrás még nincs megírva – lásd README, Nyitott kérdések.")
+        if not self.address or not self.password or not self.host:
+            raise MailboxError("Add meg az e-mail-címet és az alkalmazásjelszót.")
+        try:
+            connection = self._connect(self.host)
+        except (OSError, imaplib.IMAP4.error) as exc:
+            raise MailboxError(f"Nem érem el a postafiókot ({self.host}) – van internet, és jó a cím?") from exc
+        try:
+            try:
+                connection.login(self.address, self.password)
+            except imaplib.IMAP4.error as exc:
+                raise MailboxError(
+                    "A postafiók nem fogadta el a belépést. Gmailnél alkalmazásjelszó kell (nem a fiók jelszava), "
+                    "és az IMAP legyen engedélyezve."
+                ) from exc
+            connection.select("INBOX", readonly=True)  # csak olvasás: semmi nem lesz olvasottnak jelölve
+            since = _imap_date(date.today() - timedelta(days=self.days))
+            ids: set[bytes] = set()
+            for sender in self.senders:
+                status, data = connection.search(None, "FROM", f'"{sender}"', "SINCE", since)
+                if status == "OK" and data and data[0]:
+                    ids.update(data[0].split())
+            newest = sorted(ids, key=int, reverse=True)[: self.max_mails]
+            mails: list[AlertEmail] = []
+            for message_id in newest:
+                status, data = connection.fetch(message_id, "(BODY.PEEK[])")
+                raw = next((part[1] for part in data or [] if isinstance(part, tuple)), None)
+                if status != "OK" or not raw:
+                    continue
+                message = email.message_from_bytes(raw, policy=email.policy.default)
+                mails.append(AlertEmail(str(message.get("From", "")), str(message.get("Subject", "")), _text_of(message)))
+            return mails
+        except MailboxError:
+            raise
+        except (OSError, imaplib.IMAP4.error) as exc:
+            raise MailboxError(f"Hiba a postafiók olvasása közben ({self.host}): {exc}") from exc
+        finally:
+            try:
+                connection.logout()
+            except Exception:
+                pass
 
 
 def saved_posting(job_id: str) -> str | None:

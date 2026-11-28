@@ -83,6 +83,7 @@ body {
   margin: 14px 0 0; padding: 10px 12px 10px 28px; max-height: 180px; overflow: auto;
   background: #f4f5fb; border-radius: 10px; font-size: 12px; font-family: Consolas, monospace;
 }
+.source-select { padding: 8px 10px; border-radius: 10px; border: 1px solid #d9dcea; font: inherit; font-size: 14px; background: #fff; }
 .key-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 
 /* --- Váz ----------------------------------------------------------------- */

@@ -44,6 +44,17 @@ API_FIRST_TOKEN_TIMEOUT = float(os.getenv("HIRED_API_FIRST_TOKEN_TIMEOUT", "150"
 # Kikapcsolás: HIRED_FALLBACK=off (ekkor egy ilyen hiba leállítja a futást).
 FALLBACK = "off" if os.getenv("HIRED_FALLBACK", "").strip().lower() in ("off", "ki", "none", "0", "false") else "mock"
 
+# Saját postafiók (IMAP, csak olvasás) az állásértesítőkhöz. Beállítható a felületen is.
+MAIL_ADDRESS = os.getenv("HIRED_MAIL_ADDRESS", "").strip()
+MAIL_PASSWORD = os.getenv("HIRED_MAIL_PASSWORD", "").strip()  # Gmailnél alkalmazásjelszó
+MAIL_HOST = os.getenv("HIRED_MAIL_HOST", "").strip()  # üresen: az e-mail-cím domainje alapján
+MAIL_SENDERS = [
+    s.strip()
+    for s in os.getenv("HIRED_MAIL_SENDERS", "jobalerts-noreply@linkedin.com,jobs-noreply@linkedin.com").split(",")
+    if s.strip()
+]
+MAIL_DAYS = int(os.getenv("HIRED_MAIL_DAYS", "14"))
+
 # A HIRED csak ezeken a host-neveken válaszol (DNS-rebinding ellen). Vesszővel elválasztva.
 ALLOWED_HOSTS = [
     host.strip()

@@ -21,6 +21,34 @@
     </div>
   </header>
 
+  <dialog id="mailbox-dialog" class="key-dialog">
+    <form method="dialog">
+      <h2>Saját postafiók</h2>
+      <p class="hint">A HIRED a LinkedIn-állásértesítőidet olvassa ki az utolsó két hétből, <b>csak olvasásra</b>:
+        nem jelöl olvasottnak, nem töröl és nem küld semmit. Gmailnél <b>alkalmazásjelszó</b> kell
+        (Google-fiók → Biztonság → Kétlépcsős azonosítás → Alkalmazásjelszavak), nem a fiók jelszava.</p>
+      <label class="field">E-mail-cím
+        <input id="mailbox-address" type="text" autocomplete="off" spellcheck="false" placeholder="pl. valaki@gmail.com">
+      </label>
+      <label class="field">Alkalmazásjelszó
+        <input id="mailbox-password" type="password" autocomplete="off" spellcheck="false" placeholder="16 karakter">
+      </label>
+      <details class="key-advanced">
+        <summary>IMAP-szerver (csak ha nem Gmail / Outlook / Freemail)</summary>
+        <label class="field">IMAP-szerver
+          <input id="mailbox-host" type="text" autocomplete="off" spellcheck="false" placeholder="pl. imap.pelda.hu">
+        </label>
+      </details>
+      <label class="check"><input id="mailbox-remember" type="checkbox"> Megjegyzés ezen a gépen</label>
+      <p id="mailbox-status" class="hint note"></p>
+      <p id="mailbox-error" class="error"></p>
+      <div class="key-actions">
+        <button id="mailbox-try" class="button primary" type="button">Kipróbálás és használat</button>
+        <button class="button" value="cancel">Bezárás</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="key-dialog" class="key-dialog">
     <form id="key-form" method="dialog">
       <h2>Saját API-kulcs</h2>
@@ -119,6 +147,11 @@
           </div>
           <div class="row">
             <button id="discover" class="button">Állások keresése az értesítőkből</button>
+            <select id="discover-source" class="source-select" title="Honnan olvassa az állásértesítőket">
+              <option value="demo">demó-postafiók</option>
+              <option value="mailbox">saját postafiók</option>
+            </select>
+            <button id="mailbox-open" class="button small" type="button">Postafiók…</button>
             <span class="hint">vagy másold be alább a hirdetés szövegét</span>
           </div>
           <ol id="browser-log" class="browser-log"></ol>
@@ -174,8 +207,8 @@
       <div class="row between">
         <h2>Kész anyag</h2>
         <div class="row">
-          <span class="export"><span class="export-label">Önéletrajz</span><button id="print-cv" class="button ghost">PDF</button><button id="download-cv" class="button ghost">.md</button></span>
-          <span class="export"><span class="export-label">Levél</span><button id="print-letter" class="button ghost">PDF</button><button id="download-letter" class="button ghost">.md</button></span>
+          <span class="export"><span class="export-label">Önéletrajz</span><button id="print-cv" class="button ghost">PDF</button><button id="download-cv-docx" class="button ghost">Word</button><button id="download-cv" class="button ghost">.md</button></span>
+          <span class="export"><span class="export-label">Levél</span><button id="print-letter" class="button ghost">PDF</button><button id="download-letter-docx" class="button ghost">Word</button><button id="download-letter" class="button ghost">.md</button></span>
         </div>
       </div>
       <div class="tabs" id="tabs">

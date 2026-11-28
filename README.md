@@ -83,6 +83,26 @@ A kliens magától kezeli a szolgáltatók ismert eltéréseit: `max_completion_
 
 **Demóbiztosíték (alapból bekapcsolva, `HIRED_FALLBACK=off` kapcsolja ki):** egy véglegesen sikertelen éles hívás helyett az adott ügynök a mockkal fut tovább, így a bemutató nem áll le. A felület módjelzője ilyenkor narancssárga lesz, és kiírja, hányszor kellett a tartalékhoz nyúlni. Így a bemutatón nem tűnik AI-eredménynek az, ami nem az.
 
+## Saját postafiók (valódi LinkedIn-értesítők)
+
+Az „Állások keresése az értesítőkből” gomb mellett választható a **saját postafiók** is. A **Postafiók…** gombbal megadható egy e-mail-cím és egy **alkalmazásjelszó** (Gmailnél: Google-fiók → Biztonság → Kétlépcsős azonosítás → Alkalmazásjelszavak; a fiók saját jelszava nem jó). A HIRED IMAP-on, **csak olvasásra** keresi meg az utolsó két hét LinkedIn-állásértesítőit: semmit nem jelöl olvasottnak, nem töröl és nem küld. Gmail, Outlook, Freemail és a legtöbb szolgáltató működik vele; egyéb esetben az IMAP-szerver is megadható. A „Megjegyzés ezen a gépen” bejelölésével a `.env`-be kerül (`HIRED_MAIL_ADDRESS`, `HIRED_MAIL_PASSWORD`).
+
+A terv eredetileg Gmail-MCP-t írt. Ahhoz viszont minden felhasználónak saját Google Cloud OAuth-alkalmazást kellene létrehoznia, ezért IMAP-ot használunk: ez bárkinél működik egy alkalmazásjelszóval. A valódi értesítő csak címet, céget és linket tartalmaz: a kiválasztott hirdetés szövegét a LinkedInről kell bemásolni (a kártyán a „megnyitás ↗” link oda visz).
+
+## Letöltés
+
+Az igazított önéletrajz és a levél letölthető **Word (.docx)** fájlként (szerkeszthető, címsorokkal és felsorolással), PDF-ként (a böngésző nyomtatási nézetéből) és Markdownként.
+
+## Mérhető kiértékelés és promptinjekció-teszt
+
+```powershell
+uv run python -m hired.evaluate --injekcio
+```
+
+Mock módban minden demó-önéletrajzot minden demóhirdetéssel végigfuttat (60 futás). Az `--elo` kapcsolóval a `.env`-ben beállított éles modellel fut, 3 jellemző párral (`--parok 6`: többel), és a demóbiztosíték ilyenkor ki van kapcsolva, hogy a mérés tiszta legyen. Mérőszámok: hiba nélküli futások, a beültetett kitalált állítás kiszűrése, végső pontszám és javulás, körszám, a kulcsszavak lefedése, a kimenet nyelve, futásidő. Az `--injekcio` három támadást is lefuttat: utasítás a hirdetésben (kitalált munkahely beírása, 10 pont kérése) és rejtett HTML-megjegyzés az önéletrajzban (doktori fokozat). Az eredmény: `data/eval/kiertekeles_mock.md`, illetve `kiertekeles_elo.md`.
+
+A láthatatlan tartalmat (HTML-megjegyzés, nulla szélességű karakterek) a HIRED a feldolgozás előtt eldobja: a felhasználó nem látja, a modell viszont igen, ezért tipikus rejtett promptinjekció.
+
 ## Felépítés
 
 ```
@@ -102,13 +122,15 @@ hired/
   providers.py       univerzális kulcs: szolgáltató felismerése a kulcsból, modellválasztás
   keycheck.py        a kulcs beállítása és élő kipróbálása (kulcs_beallitas.bat)
   mock_llm.py        szabályalapú helyettesítő ügynökök
-  sources.py         honnan jönnek az értesítő e-mailek (demó-postafiók / Gmail MCP)
+  sources.py         honnan jönnek az értesítő e-mailek (demó-postafiók / saját postafiók IMAP-on, csak olvasás)
+  docx_export.py     Word-letöltés (Markdown → .docx)
+  evaluate.py        mérhető kiértékelés és promptinjekció-teszt (mock vagy éles)
   browser.py         oldal megnyitása (Playwright vagy HTTP), pillanatkép; SSRF-védelem (minden kérés és átirányítás ellenőrzése), robots.txt
   cv_parser.py       önéletrajz beolvasása; PDF (kéthasábos is) és Word (.docx) → Markdown
   server.py          FastAPI: REST + élő eseményfolyam (SSE), méretkorlátok, Host-ellenőrzés
 web/                 a felület (sima HTML/CSS/JS, build nélkül)
 data/demo/           tíz kitalált önéletrajz (informatika, egészségügy, mérnöki, szakmunka, kereskedelem, pénzügy, oktatás), demó-postafiók, elmentett hirdetések
-tests/               92 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
+tests/               177 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
 beadas/              a kurzus leadandó anyagai, leadásonként egy mappában
 ```
 
@@ -176,14 +198,12 @@ A részletek: [beadas/2_biztonsagi_audit_es_dokumentacio/biztonsagi_audit_es_dok
 
 ## Nyitott kérdések
 
-- **Gmail MCP:** a terv szerint az állásfelderítő a valódi postafiókból olvas MCP-n keresztül. Most csak a demó-postafiók (`data/demo/inbox/*.eml`) van bekötve; a `GmailMcpInbox` a `sources.py`-ban üres váz. El kell dönteni, melyik Gmail MCP-szervert használjuk, és hogyan megy a hitelesítés.
-- **A hirdetés teljes szövege:** a LinkedIn-értesítő e-mail csak pozíciót, céget, helyszínt és linket tartalmaz, a hirdetés szövegét nem. Mivel a LinkedInről nem töltünk le semmit, a gyors pontozás csak a címből dolgozik, a kiválasztott hirdetés szövegét pedig a felhasználó másolja be (a demóban három hirdetéshez el van mentve: `data/demo/postings/`).
+- **A hirdetés teljes szövege:** a LinkedIn-értesítő e-mail csak pozíciót, céget, helyszínt és linket tartalmaz, a hirdetés szövegét nem. Mivel a LinkedInről nem töltünk le semmit, a gyors pontozás csak a címből dolgozik, a kiválasztott hirdetés szövegét pedig a felhasználó másolja be (a demóban mind a hat hirdetéshez el van mentve: `data/demo/postings/`).
 - **Modell és sebesség:** az alapértelmezett modell `claude-opus-5-5`. Egy teljes futás akár 11 modellhívás; a 4 perces demóhoz érdemes kimérni, és ha lassú, a `HIRED_MODEL` változóval gyorsabb modellt választani.
 - **Feltöltött önéletrajzok:** a PDF-ből pozíció, betűméret és félkövér szedés alapján rakjuk össze a sorokat, a kéthasábos (oldalsávos) elrendezést hasábonként bontjuk szét. Éles módban ezután a modell rendezi Markdownná, de csak akkor fogadjuk el, ha kódszinten igazolható, hogy szó szerint egyezik a forrással (nincs új szó, és legfeljebb 2% maradt ki); különben a szabályalapú eredmény marad. Word (.docx) fájlból a stílusok és táblázatok alapján készül a Markdown. Szkennelt (képként mentett) PDF-et nem tud olvasni; az eredmény a felületen szerkeszthető.
-- **Letöltési formátum:** Markdown, illetve PDF a böngésző nyomtatási nézetéből. Kell-e DOCX?
 
 ## Javasolt munkamegosztás (3 fő)
 
 1. **Ügynökök és promptok** – éles mód kipróbálása, a promptok és a szempontrendszer hangolása a demó-önéletrajzokon; hogy a pontszám tényleg nőjön körről körre.
-2. **Állásfelderítés és bemenet** – Gmail MCP-forrás, a demó-postafiók beállítása, PDF-önéletrajzok kezelése.
+2. **Állásfelderítés és bemenet** – saját postafiók (IMAP), a demó-postafiók beállítása, PDF-önéletrajzok kezelése.
 3. **Felület, demó és prezentáció** – a webes felület csiszolása, letöltés, a demó-forgatókönyv begyakorlása, diák.

@@ -58,6 +58,22 @@ async function api(path, body) {
   return data;
 }
 
+// Word-fájl a szerverről (a Markdownból készül), letöltésként.
+async function downloadDocx(filename, markdown, title) {
+  const response = await fetch("/api/export/docx", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ markdown, title }),
+  });
+  if (!response.ok) throw new Error(`Hiba (${response.status})`);
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function seconds(milliseconds) {
   return `${(milliseconds / 1000).toFixed(1).replace(".", ",")} mp`;
 }
@@ -231,7 +247,7 @@ function showRecommendations(event) {
     if (job.source !== "web" && job.has_saved_text === false) {
       meta.append(meta.textContent ? " · " : "", el("span", "warn", "csak cím – a hirdetés szövegét be kell másolni"));
     }
-    if (job.source === "web") {
+    if (job.source === "web" || (job.has_saved_text === false && /^https:\/\/www\.linkedin\.com\//.test(job.url || ""))) {
       const link = el("a", "", "megnyitás ↗");
       link.href = safeHref(job.url);
       link.target = "_blank";
@@ -676,6 +692,57 @@ function setupKeyDialog() {
   });
 }
 
+// Saját postafiók (IMAP, csak olvasás): a szerver kipróbálja, és ha megy, a felderítés ezt használja.
+function setupMailboxDialog(configured) {
+  const dialog = $("mailbox-dialog");
+  const select = $("discover-source");
+  const describe = (address) => {
+    select.options[1].textContent = address ? `saját postafiók (${address})` : "saját postafiók (nincs beállítva)";
+  };
+  describe(configured);
+  if (configured) select.value = "mailbox";
+  dialog.addEventListener("close", () => { $("mailbox-password").value = ""; });
+  $("mailbox-open").addEventListener("click", () => {
+    $("mailbox-error").textContent = "";
+    $("mailbox-status").textContent = configured ? `Most beállítva: ${configured}` : "";
+    dialog.showModal();
+    $("mailbox-address").focus();
+  });
+  select.addEventListener("change", () => {
+    if (select.value === "mailbox" && !configured) $("mailbox-open").click();
+  });
+  $("mailbox-try").addEventListener("click", async () => {
+    $("mailbox-error").textContent = "";
+    const address = $("mailbox-address").value.trim();
+    const password = $("mailbox-password").value;
+    if (!address || !password) { $("mailbox-error").textContent = "Add meg az e-mail-címet és az alkalmazásjelszót."; return; }
+    $("mailbox-try").disabled = true;
+    $("mailbox-status").textContent = "Belépés és keresés… (csak olvasás)";
+    try {
+      const result = await api("/api/settings/mailbox", {
+        address, password, host: $("mailbox-host").value.trim(), remember: $("mailbox-remember").checked,
+      });
+      if (!result.ok) {
+        $("mailbox-status").textContent = "";
+        $("mailbox-error").textContent = result.message;
+        return;
+      }
+      configured = result.address;
+      describe(configured);
+      select.value = "mailbox";
+      $("mailbox-password").value = "";
+      $("mailbox-status").textContent = `Kész: ${result.found} állásértesítő az utolsó ${result.days} napból`
+        + (result.saved ? " (ezen a gépen megjegyezve)." : ".")
+        + (result.found ? "" : " Ha nincs LinkedIn-értesítőd, kapcsold be a LinkedInen az állásértesítőket.");
+    } catch (error) {
+      $("mailbox-status").textContent = "";
+      $("mailbox-error").textContent = error.message;
+    } finally {
+      $("mailbox-try").disabled = false;
+    }
+  });
+}
+
 // --- indulás --------------------------------------------------------------
 
 async function init() {
@@ -684,6 +751,7 @@ async function init() {
   const config = await api("/api/config");
   showMode(config);
   setupKeyDialog();
+  setupMailboxDialog(config.mailbox);
   for (const region of config.regions || []) {
     $("filter-region").append(new Option(region.label, region.id));
   }
@@ -810,7 +878,7 @@ async function init() {
     }
   }
 
-  $("discover").addEventListener("click", () => discover("/api/discover", {}, false));
+  $("discover").addEventListener("click", () => discover("/api/discover", { source: $("discover-source").value }, false));
   const searchFilters = () => ({
     region: $("filter-region").value,
     city: $("filter-city").value.trim(),
@@ -868,6 +936,11 @@ async function init() {
     $("compare").classList.toggle("show-diff", event.target.checked);
   });
 
+  const wordError = (error) => { $("run-error").textContent = `A Word-fájl nem készült el: ${error.message}`; };
+  $("download-cv-docx").addEventListener("click", () => state.result && downloadDocx(
+    "oneletrajz_igazitott.docx", state.result.cv_markdown, "Önéletrajz").catch(wordError));
+  $("download-letter-docx").addEventListener("click", () => state.result && downloadDocx(
+    "motivacios_level.docx", state.result.cover_letter_markdown, "Motivációs levél").catch(wordError));
   $("download-cv").addEventListener("click", () => state.result && download("oneletrajz_igazitott.md", state.result.cv_markdown));
   $("download-letter").addEventListener("click", () => state.result && download("motivacios_level.md", state.result.cover_letter_markdown));
   $("print-cv").addEventListener("click", () => state.result && printDocument(

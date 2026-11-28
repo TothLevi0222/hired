@@ -201,6 +201,56 @@ def test_vllm_context_error_lowers_limit_instead_of_ping_pong():
     assert "max_tokens" in bodies[-1] and bodies[-1]["max_tokens"] == 8192 - 3000 - 64
 
 
+def test_schema_generation_failure_behind_gateway_falls_back_to_plain_json():
+    # Valós eset (élő kiértékelés, Groq az OmniRoute mögött): „Failed to generate JSON”, 502-ként.
+    bodies = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "response_format" in body:
+            return httpx.Response(502, json={"message": "[groq/openai/gpt-oss-120b] [400]: Failed to generate JSON. "
+                                                        "Please adjust your prompt."})
+        return _reply(ANALYSIS)
+
+    assert _ask(_llm(handler)).company == "ACME"
+    assert len(bodies) == 2 and "response_format" not in bodies[1]
+
+
+def test_rate_limit_wrapped_in_502_is_waited_out_as_told(monkeypatch):
+    # Valós eset (élő kiértékelés): Groq TPM-korlát („try again in 11.91s”), az OmniRoute 502-ként adja.
+    waits = []
+
+    async def record(seconds, *args, **kwargs):
+        waits.append(seconds)
+
+    monkeypatch.setattr("hired.llm.asyncio.sleep", record)
+    replies = iter([
+        httpx.Response(502, json={"message": "[groq/openai/gpt-oss-120b] [429]: Rate limit reached for model on tokens per "
+                                             "minute (TPM): Limit 8000, Used 4227, Requested 5361. Please try again in 11.91s."}),
+        _reply(ANALYSIS),
+    ])
+    assert _ask(_llm(lambda r: next(replies))).company == "ACME"
+    assert waits and 12 <= waits[0] <= 13
+
+
+def test_request_too_large_for_free_tier_shrinks_output_limit():
+    # Valós eset: ingyenes Groq, 8000 TPM; a bemenet + max_tokens=8000 együtt 11174 → 413.
+    bodies = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        requested = 3174 + body["max_tokens"]  # bemenet + kimeneti korlát
+        if requested > 8000:
+            return httpx.Response(502, json={"message": "[413]: Request too large for model `openai/gpt-oss-120b` on tokens "
+                                                        f"per minute (TPM): Limit 8000, Requested {requested}, please reduce your message size"})
+        return _reply(ANALYSIS)
+
+    assert _ask(_llm(handler)).company == "ACME"
+    assert bodies[-1]["max_tokens"] == 8000 - 3174 - 200
+
+
 def test_transient_connection_drop_is_retried():
     calls = {"n": 0}
 

@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
@@ -26,10 +26,16 @@ from .models import SearchFilters
 from .cv_parser import CvParseError, extract_text, letter_text, lines_to_markdown, pdf_lines
 from .llm import FallbackLLM, LLMError, OpenAICompatLLM, make_llm
 from .mock_llm import MockLLM
-from .sources import FixtureInbox, saved_posting
+from .docx_export import markdown_to_docx
+from .sources import FixtureInbox, ImapInbox, MailboxError, saved_posting
 
 llm = make_llm()
 browser = make_browser()
+# Saját postafiók (IMAP, csak olvasás), ha a .env-ben vagy a felületen be van állítva.
+mailbox: ImapInbox | None = (
+    ImapInbox(config.MAIL_ADDRESS, config.MAIL_PASSWORD, config.MAIL_HOST)
+    if config.MAIL_ADDRESS and config.MAIL_PASSWORD else None
+)
 runs: dict[str, orchestrator.Run] = {}
 _background: set[asyncio.Task] = set()
 
@@ -89,6 +95,7 @@ class CvFile(BaseModel):
 
 class DiscoverRequest(BaseModel):
     cv_text: str = Field(max_length=MAX_TEXT)
+    source: str = Field("demo", max_length=20)  # demo | mailbox
 
 
 class DiscoverWebRequest(BaseModel):
@@ -142,6 +149,8 @@ def get_config() -> dict:
         "fallback": config.FALLBACK == "mock" and llm.mode != "mock",
         "fallbacks": getattr(llm, "fallbacks", 0),
         "last_error": getattr(llm, "last_error", ""),
+        # A beállított saját postafiók címe (a jelszó soha nem jön vissza).
+        "mailbox": mailbox.address if mailbox else "",
         "browser": browser.name,
         "max_rounds": config.MAX_ROUNDS,
         "target_score": config.TARGET_SCORE,
@@ -196,6 +205,52 @@ async def set_llm(settings: LlmSettings, request: Request) -> dict:
         )
         saved = True
     return {"ok": True, "provider": provider.name, "model": result["model"], "saved": saved, "log": result["log"]}
+
+
+class MailboxSettings(BaseModel):
+    address: str = Field(max_length=320)
+    password: str = Field(max_length=200)
+    host: str = Field("", max_length=200)
+    remember: bool = False
+
+
+@app.post("/api/settings/mailbox")
+async def set_mailbox(settings: MailboxSettings, request: Request) -> dict:
+    """Saját postafiók beállítása: kipróbáljuk (belépés + keresés, csak olvasás), és ha megy, használjuk."""
+    global mailbox
+    _own_page_only(request)
+    candidate = ImapInbox(settings.address, settings.password, settings.host)
+    try:
+        mails = await asyncio.to_thread(candidate.fetch)
+    except MailboxError as exc:
+        return {"ok": False, "message": str(exc)}
+    mailbox = candidate
+    saved = False
+    if settings.remember:
+        keycheck.write_env(
+            {
+                "HIRED_MAIL_ADDRESS": candidate.address,
+                "HIRED_MAIL_PASSWORD": candidate.password,
+                "HIRED_MAIL_HOST": candidate.host,
+            },
+            config.ROOT / ".env",
+        )
+        saved = True
+    return {"ok": True, "address": candidate.address, "found": len(mails), "days": candidate.days, "saved": saved}
+
+
+class DocxRequest(BaseModel):
+    markdown: str = Field(max_length=MAX_TEXT)
+    title: str = Field("", max_length=300)
+
+
+@app.post("/api/export/docx")
+async def export_docx(request: DocxRequest) -> Response:
+    """Az igazított önéletrajz vagy levél Word-fájlként."""
+    return Response(
+        content=markdown_to_docx(request.markdown, request.title),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
 
 
 @app.post("/api/settings/mock")
@@ -265,8 +320,14 @@ def get_posting(job_id: str) -> dict:
 @app.post("/api/discover")
 async def discover(request: DiscoverRequest) -> dict:
     cv_text = _require(request.cv_text, "önéletrajz")
+    if request.source == "mailbox":
+        if mailbox is None:
+            raise HTTPException(status_code=422, detail="Előbb állítsd be a saját postafiókodat (Postafiók gomb).")
+        source = mailbox
+    else:
+        source = FixtureInbox()
     run = _register(orchestrator.Run())
-    orchestrator.start(run, orchestrator.discover(run, llm, FixtureInbox(), cv_text))
+    orchestrator.start(run, orchestrator.discover(run, llm, source, cv_text))
     return {"run_id": run.id}
 
 

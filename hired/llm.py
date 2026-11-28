@@ -184,13 +184,30 @@ def _message_text(content) -> str:
     return ""
 
 
-def _retry_after(response_headers: dict[str, str], attempt: int) -> float:
-    """Mennyit várjunk egy 429 (rate limit) után: a szerver kérése szerint, legfeljebb 20 mp-et."""
+_TRY_AGAIN = re.compile(r"try again in\s+(?:(\d+)m)?\s*([\d.]+)\s*(ms|s)\b", re.IGNORECASE)
+
+
+def _retry_after(response_headers: dict[str, str], attempt: int, text: str = "") -> float:
+    """Mennyit várjunk egy 429 (rate limit) után: a szerver kérése szerint (fejléc, vagy a hibaszöveg
+    „try again in 11.91s” része), legfeljebb 20 mp-et."""
     try:
         wanted = float(response_headers.get("retry-after", ""))
     except ValueError:
-        wanted = 2.0 * (attempt + 1)
+        match = _TRY_AGAIN.search(text)
+        if match:
+            minutes, amount, unit = match.groups()
+            wanted = float(amount) / (1000 if unit.lower() == "ms" else 1) + 60 * int(minutes or 0) + 0.5
+        else:
+            wanted = 2.0 * (attempt + 1)
     return max(0.5, min(20.0, wanted))
+
+
+def _rate_limited(status: int, text: str) -> bool:
+    """Rate limit, akkor is, ha egy gateway 5xx-be csomagolja (valós eset: OmniRoute → Groq TPM-korlát)."""
+    if status == 429:
+        return True
+    lowered = text.lower()
+    return status >= 500 and ("rate limit" in lowered or "[429]" in lowered or "too many requests" in lowered)
 
 
 def _log(message: str) -> None:
@@ -203,6 +220,15 @@ def _log(message: str) -> None:
             print(message.encode("ascii", "replace").decode("ascii"), flush=True)
         except Exception:
             pass
+
+
+def _schema_generation_failed(text: str) -> bool:
+    lowered = text.lower()
+    return any(
+        phrase in lowered
+        for phrase in ("failed to generate json", "json_validate_failed", "invalid json schema", "json_schema is not supported",
+                       "response_format is not supported", "does not support response_format")
+    )
 
 
 def _limit_key(body: dict) -> str:
@@ -381,9 +407,11 @@ class OpenAICompatLLM:
                     continue
                 if status in (402, 429) and _quota_exhausted(text):
                     break  # elfogyott a keret: ezen a várakozás nem segít
-                if status == 429 and not last and waited < 60:
+                if status >= 400 and self._shrink_for_request_limit(body, text):
+                    continue  # pl. ingyenes Groq: a kimeneti korlát is beleszámít a percenkénti keretbe
+                if _rate_limited(status, text) and not last and waited < 60:
                     # Közös (tanári) kulcsnál az egész csoport ugyanazt a keretet használja.
-                    pause = _retry_after(self._last_headers, attempt)
+                    pause = _retry_after(self._last_headers, attempt, text)
                     waited += pause
                     await asyncio.sleep(pause)
                     continue
@@ -391,6 +419,14 @@ class OpenAICompatLLM:
                     continue  # pl. újabb OpenAI-modell: max_tokens helyett max_completion_tokens
                 if status == 404 and "model" in text.lower() and self.mode == "api":
                     break  # nem létező modell: ezen nem segít az újrapróbálás
+                if status >= 400 and "response_format" in body and _schema_generation_failed(text):
+                    # Valós eset (Groq, élő kiértékelés): a modell nem tudta a sémához illő JSON-t
+                    # előállítani („Failed to generate JSON”), a gateway ezt 502-ként adta tovább.
+                    # Ugyanazt újraküldeni hiába: séma nélkül kérünk, a sémát a prompt adja, és mi
+                    # ellenőrizzük.
+                    self._json_schema_supported = False
+                    body.pop("response_format")
+                    continue
                 routing_error = _upstream_failure(status, text) or status >= 500 or status in (404, 408, 410)
                 if routing_error and not last:
                     # A gateway egy hibás vagy megszűnt modellhez irányított (pl. 410, néha 400-ként
@@ -471,6 +507,24 @@ class OpenAICompatLLM:
             self._max_tokens_param = other
             return True
         return False
+
+    def _shrink_for_request_limit(self, body: dict, text: str) -> bool:
+        """„Request too large … Limit 8000, Requested 11174”: a kérés (bemenet + kimeneti korlát) nem
+        fér bele a percenkénti keretbe. Valós eset: ingyenes Groq-kulcs, az író kérése. A kimeneti
+        korlátot annyival csökkentjük, hogy beférjen (legalább 1500 token marad a válasznak)."""
+        lowered = text.lower()
+        if "too large" not in lowered:
+            return False
+        match = re.search(r"limit:?\s*(\d+)[^\d]+requested:?\s*(\d+)", lowered)
+        if not match:
+            return False
+        limit, requested = int(match.group(1)), int(match.group(2))
+        key = _limit_key(body)
+        new = body.get(key, 0) - (requested - limit) - 200
+        if new < 1500 or new >= body.get(key, 0):
+            return False
+        body[key] = new
+        return True
 
     async def ping(self) -> tuple[int, str]:
         """Egy apró, nem sémás kérés: (státusz, szöveg). A kulcsellenőrző használja."""
