@@ -87,8 +87,11 @@ class _SnapshotParser(HTMLParser):
         if tag == "base":
             href = dict(attrs).get("href")
             if href:
-                self.base_url = urljoin(self.base_url, href)
-        if tag == "title":
+                try:
+                    self.base_url = urljoin(self.base_url, href)
+                except ValueError:
+                    pass  # hibás <base>: marad az oldal címe
+        if tag == "title" and self._skip == 0:  # az SVG-ikonok <title>-je nem az oldal címe
             self._in_title = True
         if tag in _BLOCK_TAGS:
             self.chunks.append("\n")
@@ -147,13 +150,20 @@ def _clean_text(chunks: list[str]) -> str:
 
 def snapshot_from_html(url: str, html: str) -> PageSnapshot:
     parser = _SnapshotParser(url)
-    parser.feed(html)
-    parser.close()
+    try:
+        parser.feed(html)
+        parser.close()
+    except (AssertionError, ValueError):
+        pass  # hibás HTML (pl. „<![…]>”): ami addig beolvasható volt, az megmarad
     links: list[Link] = []
     seen: set[str] = set()
     for text, href in parser.links:
-        absolute, _ = urldefrag(urljoin(parser.base_url, href.strip()))
-        if urlparse(absolute).scheme not in ("http", "https") or absolute in seen:
+        try:  # egy hibás link (pl. ki nem töltött sablon: „//[[ cdnHost ]]/…”) ne döntse el az oldalt
+            absolute, _ = urldefrag(urljoin(parser.base_url, href.strip()))
+            scheme = urlparse(absolute).scheme
+        except ValueError:
+            continue
+        if scheme not in ("http", "https") or absolute in seen:
             continue
         seen.add(absolute)
         links.append(Link(index=len(links) + 1, text=text[:150], href=absolute))
@@ -169,14 +179,21 @@ def snapshot_from_html(url: str, html: str) -> PageSnapshot:
 
 def check_url(url: str) -> str:
     """Csak nyilvános http(s) címet engedünk: a szerver ne nyúlhasson be a helyi hálózatba."""
-    parsed = urlparse(url.strip())
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise BrowserError("Csak http:// vagy https:// kezdetű webcímet tudok megnyitni.")
-    host = parsed.hostname
     try:
-        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
-    except socket.gaierror as exc:
-        raise BrowserError(f"Nem található ez a webcím: {host}") from exc
+        parsed = urlparse(url.strip())
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError as exc:  # pl. „https://www..profession.hu”, „:80a”, kósza „]”
+        raise BrowserError("Érvénytelen webcím – nézd át a beírt címet.") from exc
+    if parsed.scheme not in ("http", "https") or not host:
+        raise BrowserError("Csak http:// vagy https:// kezdetű webcímet tudok megnyitni.")
+    try:
+        infos = socket.getaddrinfo(host, port or (443 if parsed.scheme == "https" else 80))
+    except (socket.gaierror, UnicodeError) as exc:
+        raise BrowserError(
+            f"Nem található ez a webcím: {host} – elírás, vagy nincs internet? "
+            "(Ha a Wi-Fi bejelentkező oldalt kér, előbb azt fogadd el.)"
+        ) from exc
     for info in infos:
         address = ipaddress.ip_address(info[4][0])
         if not address.is_global:
@@ -320,9 +337,9 @@ class PlaywrightBrowser:
                         await page.wait_for_load_state("networkidle", timeout=4000)
                     except PlaywrightError:
                         pass
-                except PlaywrightError as exc:
+                    return page.url, await page.content()
+                except PlaywrightError as exc:  # a tartalom lekérése is elbukhat („page is navigating”)
                     raise BrowserError(f"Nem sikerült megnyitni az oldalt: {url}") from exc
-                return page.url, await page.content()
             finally:
                 await browser.close()
 
@@ -421,7 +438,8 @@ def profession_search_url(keyword: str, filters=None) -> str:
     A „bejárós” munkavégzésre és a településre a Profession.hu nem tud szűrni: ezeket a
     böngészőügynök a találati listán szűri ki.
     """
-    fields = ["1", "0", "0", quote(keyword.strip())] + ["0"] * (_PROF_HOURS_FIELD - 3)
+    # A „/” (UX/UI, C/C++) és a „,” szétszedné az útvonalat: a perjel szóköz lesz, a többi kódolva.
+    fields = ["1", "0", "0", quote(keyword.replace("/", " ").strip(), safe="")] + ["0"] * (_PROF_HOURS_FIELD - 3)
     prefix = ""
     if filters is not None:
         region = PROFESSION_REGIONS.get(filters.region)

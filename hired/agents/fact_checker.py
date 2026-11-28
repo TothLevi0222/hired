@@ -220,16 +220,25 @@ _PROTECTED_SECTION = re.compile(
 def _norm(text: str) -> str:
     text = re.sub(r"\*\*|__|`", "", text)
     text = _LINE_MARKER.sub("", text)
-    return re.sub(r"\s+", " ", text).strip(" .;:-–").lower()
+    # A vessző és a perjel is levágandó: a modell gyakran listatöredéket jelöl meg („React, ”,
+    # „GitHub Actions / ”), és a végén maradt írásjel miatt nem ismernénk fel az eredetiben.
+    return re.sub(r"\s+", " ", text).strip(" .;:-–,/").lower()
 
 
-def in_source(text: str, source: str) -> bool:
-    """Az elem tényleg az eredeti anyag része-e (és nem a tervezet egy mondata, vagy kitalált)."""
+def in_source(text: str, source: str, *, strict: bool = False) -> bool:
+    """Az elem tényleg az eredeti anyag része-e (és nem a tervezet egy mondata, vagy kitalált).
+
+    strict=True: csak a szó szerinti egyezés számít. A megengedő ág (az eredeti egy sora benne van
+    az elemben) a kihagyások visszakereséséhez kell; a kitaláltnak jelölt állítások felmentésénél
+    nem használható, mert egy „## Tapasztalat” címsor minden „…tapasztalat…” állítást felmentene.
+    """
     needle = _norm(text)
     if len(needle) < 4:
         return False
     if needle in _norm(source):
         return True
+    if strict:
+        return False
     return any(len(_norm(line)) >= 4 and _norm(line) in needle for line in source.splitlines())
 
 

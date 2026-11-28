@@ -59,6 +59,31 @@ body {
 }
 .mode::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #34d399; }
 .mode.mock::before { background: #fbbf24; }
+.hero-side { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.key-button {
+  padding: 7px 14px; border-radius: 999px; font-size: 13px; cursor: pointer;
+  background: transparent; border: 1px solid rgba(255, 255, 255, 0.35); color: #fff;
+}
+.key-button:hover { background: rgba(255, 255, 255, 0.12); }
+.key-dialog {
+  width: min(560px, calc(100vw - 32px)); border: none; border-radius: 16px; padding: 24px 26px;
+  box-shadow: 0 30px 60px -20px rgba(15, 17, 41, 0.45);
+}
+.key-dialog::backdrop { background: rgba(15, 17, 41, 0.45); }
+.key-dialog h2 { margin: 0 0 6px; font-size: 20px; }
+.key-dialog input[type="password"], .key-dialog input[type="text"] {
+  display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 9px 12px;
+  border: 1px solid #d9dcea; border-radius: 10px; font: inherit; font-weight: 400;
+}
+.key-dialog input:focus { outline: none; border-color: var(--accent); }
+.key-advanced { margin-top: 12px; font-size: 13px; }
+.key-advanced summary { cursor: pointer; color: var(--muted); }
+.key-dialog .check { display: flex; gap: 8px; align-items: center; margin-top: 14px; font-size: 13px; }
+.key-log {
+  margin: 14px 0 0; padding: 10px 12px 10px 28px; max-height: 180px; overflow: auto;
+  background: #f4f5fb; border-radius: 10px; font-size: 12px; font-family: Consolas, monospace;
+}
+.key-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 
 /* --- Váz ----------------------------------------------------------------- */
 
@@ -183,6 +208,7 @@ textarea:focus { outline: none; border-color: var(--accent); background: #fff; }
 .browser-log .page a { color: inherit; }
 .browser-log .found { color: var(--muted); white-space: nowrap; }
 .job .meta a { color: var(--accent); }
+.job .meta .warn { color: #b45309; }
 
 .omitted, .restore {
   display: grid; gap: 2px; margin-top: 6px; padding: 8px 10px; border-radius: 10px; font-size: 13px;

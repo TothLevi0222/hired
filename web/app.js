@@ -26,7 +26,15 @@ const state = {
   scout: null,      // az állásfelderítés eredménye, hogy a jelentkezési futás alatt is látszódjon
   webSearch: false, // a böngészőügynök keresett-e (a „nincs találat” üzenethez)
   tickerTimer: null,
+  running: false,   // fut-e egy futás (egy második Enter/kattintás ne indítson párhuzamosat)
+  maxRounds: 3,     // a szerver beállítása; e fölött a kör „javító kör”
 };
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+function roundTitle(round) {
+  return round > state.maxRounds ? "Javító kör" : `${round}. kör`;
+}
 
 // --- apró segédek ---------------------------------------------------------
 
@@ -44,7 +52,9 @@ async function api(path, body) {
     body: JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail || `Hiba (${response.status})`);
+  // A FastAPI érvényesítési hibája (422) lista: a felületen az üzenetei jelenjenek meg, ne „[object Object]”.
+  const detail = Array.isArray(data.detail) ? data.detail.map((item) => item.msg).join("; ") : data.detail;
+  if (!response.ok) throw new Error(detail || `Hiba (${response.status})`);
   return data;
 }
 
@@ -218,6 +228,9 @@ function showRecommendations(event) {
     const card = el("div", "job");
     const info = el("div");
     const meta = el("div", "meta", [job.company, job.location].filter(Boolean).join(" · "));
+    if (job.source !== "web" && job.has_saved_text === false) {
+      meta.append(meta.textContent ? " · " : "", el("span", "warn", "csak cím – a hirdetés szövegét be kell másolni"));
+    }
     if (job.source === "web") {
       const link = el("a", "", "megnyitás ↗");
       link.href = safeHref(job.url);
@@ -330,7 +343,7 @@ function roundCard(round) {
   const gauge = el("div", "gauge");
   gauge.append(el("span", "", "…"));
   const heading = el("div");
-  heading.append(el("div", "title", `${round}. kör`), el("p", "summary", "Folyamatban…"));
+  heading.append(el("div", "title", roundTitle(round)), el("p", "summary", "Folyamatban…"));
   head.append(gauge, heading);
   card.append(head);
   rounds.append(card);
@@ -351,7 +364,7 @@ function stage(round, agent) {
 }
 
 function startRound({ round }) {
-  $("round-label").textContent = `${round}. kör`;
+  $("round-label").textContent = roundTitle(round);
   for (const id of ["writer", "fact_checker", "critic"]) setAgent(id, "", "");
   const card = roundCard(round);
   $("rounds-card").hidden = false;
@@ -506,7 +519,7 @@ function showResult(event) {
 const HANDLERS = {
   agent_start: (e) => {
     setAgent(e.agent, "running", e.detail);
-    ticker(`${e.round ? `${e.round}. kör · ` : ""}${AGENT_NAME[e.agent]} – ${e.detail}`, "running");
+    ticker(`${e.round ? `${roundTitle(e.round)} · ` : ""}${AGENT_NAME[e.agent]} – ${e.detail}`, "running");
   },
   agent_done: (e) => {
     setAgent(e.agent, "done", e.detail);
@@ -557,6 +570,8 @@ function listen(runId, buttons) {
     document.querySelectorAll(".agent.running").forEach((node) => node.classList.remove("running"));
     if (errorMessage) ticker(errorMessage, "error");
     else ticker(`Kész · ${seconds(performance.now() - state.runStarted)}`, "done");
+    state.running = false;
+    showFallbacks();
   };
   const stream = new EventSource(`/api/runs/${runId}/events`);
   state.stream = stream;
@@ -572,22 +587,108 @@ function listen(runId, buttons) {
   };
 }
 
+// Demóbiztosíték (HIRED_FALLBACK=mock): ha egy ügynöknél az éles hívás elbukott és a mock
+// futott helyette, azt a módjelzőn jelezzük – a bemutatón ne tűnjön AI-nak, ami nem az.
+async function showFallbacks() {
+  const config = await api("/api/config").catch(() => null);
+  if (!config || !config.fallbacks) return;
+  const badge = $("mode");
+  badge.textContent = badge.textContent.replace(/ · mock tartalék: \d+×$/, "") + ` · mock tartalék: ${config.fallbacks}×`;
+  badge.title += `\nUtolsó éles hiba: ${config.last_error}`;
+  badge.classList.add("mock");
+}
+
+// --- módjelző és saját API-kulcs --------------------------------------------
+
+function showMode(config) {
+  const badge = $("mode");
+  badge.textContent = config.mode === "mock"
+    ? "Mock mód · szabályalapú ügynökök, nem AI"
+    : `Élő · ${config.provider && config.mode !== "claude" ? `${config.provider} · ` : ""}${config.model}`;
+  badge.title = `Ügynökök: ${config.mode} · böngésző: ${config.browser}`
+    + (config.fallback ? " · hibánál mock tartalék" : "");
+  badge.classList.toggle("mock", config.mode === "mock");
+}
+
+// Bárki a saját kulcsát adhatja meg: a szerver kipróbálja (ugyanaz a próba, mint a
+// kulcs_beallitas.bat-é), és újraindítás nélkül átvált rá. A kulcs nem jön vissza a felületre.
+function setupKeyDialog() {
+  const dialog = $("key-dialog");
+  const log = $("key-log");
+  const showLog = (lines) => {
+    log.replaceChildren(...lines.map((line) => el("li", "", line)));
+    log.hidden = !lines.length;
+  };
+  dialog.addEventListener("close", () => { $("key-input").value = ""; });  // kulcs ne maradjon az oldalon
+  $("key-open").addEventListener("click", () => {
+    $("key-error").textContent = "";
+    showLog([]);
+    dialog.showModal();
+    $("key-input").focus();
+  });
+  const busy = (on) => {
+    for (const id of ["key-try", "key-mock"]) $(id).disabled = on;
+    $("key-try").textContent = on ? "Kipróbálom… (akár egy perc)" : "Kipróbálás és használat";
+  };
+  const tryKey = async () => {
+    const key = $("key-input").value.trim();
+    $("key-error").textContent = "";
+    if (!key) { $("key-error").textContent = "Másold be a kulcsot."; return; }
+    if (state.running) { $("key-error").textContent = "Előbb várd meg, amíg a mostani futás befejeződik."; return; }
+    busy(true);
+    showLog([]);
+    try {
+      const result = await api("/api/settings/llm", {
+        api_key: key,
+        base_url: $("key-base-url").value.trim(),
+        model: $("key-model").value.trim(),
+        remember: $("key-remember").checked,
+      });
+      showLog(result.log || []);
+      if (!result.ok) {
+        $("key-error").textContent = "Ezzel a kulccsal nem sikerült – a részletek fent.";
+        return;
+      }
+      $("key-input").value = "";  // ne maradjon a mezőben
+      showMode(await api("/api/config"));
+      $("key-error").textContent = "";
+      log.append(el("li", "", `Kész: mostantól ${result.provider} · ${result.model} fut`
+        + (result.saved ? " (ezen a gépen megjegyezve)." : " (a HIRED újraindításáig).")));
+    } catch (error) {
+      $("key-error").textContent = error.message;
+    } finally {
+      busy(false);
+    }
+  };
+  $("key-try").addEventListener("click", tryKey);
+  $("key-input").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") { event.preventDefault(); tryKey(); }
+  });
+  $("key-mock").addEventListener("click", async () => {
+    if (state.running) { $("key-error").textContent = "Előbb várd meg, amíg a mostani futás befejeződik."; return; }
+    try {
+      await api("/api/settings/mock", {});
+      showMode(await api("/api/config"));
+      dialog.close();
+    } catch (error) {
+      $("key-error").textContent = error.message;
+    }
+  });
+}
+
 // --- indulás --------------------------------------------------------------
 
 async function init() {
   drawPipeline();
 
   const config = await api("/api/config");
-  const badge = $("mode");
-  badge.textContent = config.mode === "mock"
-    ? "Mock mód · szabályalapú ügynökök, nem AI"
-    : `Élő · ${config.mode === "omniroute" ? "OmniRoute · " : ""}${config.model}`;
-  badge.title = `Ügynökök: ${config.mode} · böngésző: ${config.browser}`;
-  badge.classList.toggle("mock", config.mode === "mock");
+  showMode(config);
+  setupKeyDialog();
   for (const region of config.regions || []) {
     $("filter-region").append(new Option(region.label, region.id));
   }
   $("max-rounds").textContent = config.max_rounds;
+  state.maxRounds = config.max_rounds;
   $("target").textContent = config.target_score;
 
   // Demó önéletrajzok szakmák szerint csoportosítva; a választás a javasolt keresőszót is kitölti.
@@ -604,9 +705,17 @@ async function init() {
     }
     groups.get(cv.group).append(new Option(cv.label, cv.id));
   }
+  const forgetJob = () => {
+    state.selectedJob = null;
+    state.scout = null;
+    document.querySelectorAll(".job.selected").forEach((node) => node.classList.remove("selected"));
+  };
+  $("posting-text").addEventListener("input", forgetJob);
+
   demoSelect.addEventListener("change", () => {
     const cv = demoCvs.get(demoSelect.value);
     if (!cv) return;
+    forgetJob();
     $("cv-text").value = cv.text;
     $("cv-note").textContent = "";
     $("web-keyword").value = cv.keyword;
@@ -618,6 +727,11 @@ async function init() {
     const file = event.target.files[0];
     if (!file) return;
     $("form-error").textContent = "";
+    if (file.size > MAX_UPLOAD_BYTES) {
+      $("form-error").textContent = "A fájl túl nagy (legfeljebb 10 MB).";
+      event.target.value = "";
+      return;
+    }
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       let binary = "";
@@ -637,6 +751,11 @@ async function init() {
     const file = event.target.files[0];
     if (!file) return;
     $("form-error").textContent = "";
+    if (file.size > MAX_UPLOAD_BYTES) {
+      $("form-error").textContent = "A fájl túl nagy (legfeljebb 10 MB).";
+      event.target.value = "";
+      return;
+    }
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       let binary = "";
@@ -647,22 +766,38 @@ async function init() {
       const how = parsed.method === "ai"
         ? "a modell rendezte, a kód ellenőrizte, hogy szó szerint egyezik az eredetivel"
         : "szabályok alapján";
-      $("cv-note").textContent = parsed.converted
+      $("cv-note").textContent = (parsed.converted
         ? `„${file.name}” Markdownná alakítva (${how}) – nézd át, és javítsd, ha valami elcsúszott.`
-        : `„${file.name}” betöltve.`;
+        : `„${file.name}” betöltve.`) + (parsed.note ? ` (${parsed.note})` : "");
       clearDemo();
+      forgetJob();
     } catch (error) {
+      $("cv-note").textContent = "";
       $("form-error").textContent = error.message;
     }
     event.target.value = "";
   });
 
   const buttons = [$("discover"), $("discover-keyword"), $("discover-url"), $("apply")];
+  // Egyszerre egy futás: a gombok már a kérés elküldésekor tiltottak (lassú hálózaton a válaszig
+  // is eltelhet pár másodperc), és az Enter sem indít újat, amíg az előző fut.
+  const begin = () => {
+    if (state.running) return false;
+    state.running = true;
+    buttons.forEach((button) => { button.disabled = true; });
+    return true;
+  };
+  const abort = (error) => {
+    state.running = false;
+    buttons.forEach((button) => { button.disabled = false; });
+    $("form-error").textContent = error.message;
+  };
 
   // Állásfelderítés: az értesítő e-mailekből, vagy a böngészőügynökkel egy weboldalról.
   async function discover(path, body, web) {
     $("form-error").textContent = "";
     if (!$("cv-text").value.trim()) { $("form-error").textContent = "Előbb adj meg egy önéletrajzot."; return; }
+    if (!begin()) return;
     resetRunView({ keepRecommendations: false });
     $("browser-log").replaceChildren();
     state.selectedJob = null;
@@ -671,7 +806,7 @@ async function init() {
     try {
       listen((await api(path, { cv_text: $("cv-text").value, ...body })).run_id, buttons);
     } catch (error) {
-      $("form-error").textContent = error.message;
+      abort(error);
     }
   }
 
@@ -701,6 +836,7 @@ async function init() {
     $("form-error").textContent = "";
     if (!$("cv-text").value.trim()) { $("form-error").textContent = "Előbb adj meg egy önéletrajzot."; return; }
     if (!$("posting-text").value.trim()) { $("form-error").textContent = "Válassz hirdetést, vagy másold be a szövegét."; return; }
+    if (!begin()) return;
     resetRunView({ keepRecommendations: true });
     // Ha a hirdetés az állásfelderítésből jött, az első ügynök munkája látszódjon tovább.
     if (state.selectedJob && state.scout) setAgent("scout", "done", state.scout.detail, state.scout.time);
@@ -717,7 +853,7 @@ async function init() {
       });
       listen(run.run_id, buttons);
     } catch (error) {
-      $("form-error").textContent = error.message;
+      abort(error);
     }
   });
 

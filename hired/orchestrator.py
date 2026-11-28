@@ -60,7 +60,7 @@ async def _guarded(run: Run, coroutine) -> None:
     except (LLMError, BrowserError) as exc:
         await run.emit("error", message=str(exc))
     except Exception as exc:  # a felületnek akkor is le kell zárnia a futást
-        await run.emit("error", message=f"Váratlan hiba: {exc}")
+        await run.emit("error", message=f"Váratlan hiba: {str(exc) or type(exc).__name__}")
 
 
 def start(run: Run, coroutine) -> Run:
@@ -205,6 +205,8 @@ def _replace_claims(text: str, claims: list[Claim]) -> str:
 
 
 def _normalize(text: str) -> str:
+    # A Markdown-kiemelést elhagyjuk: a modell az idézett állításból jellemzően kihagyja a **-ot.
+    text = re.sub(r"\*\*|__|`", "", text)
     return re.sub(r"\s+", " ", text).strip(" -*•").lower()
 
 
@@ -218,7 +220,7 @@ async def _verify(llm: LLM, draft: Draft, cv_text: str, projects: str, analysis,
     )
     # A modell tévedhet: ami szó szerint benne van az eredetiben, az nem kitalált – nem töröljük.
     source = f"{cv_text}\n{projects}"
-    verdict.unsupported = [c for c in verdict.unsupported if not fact_checker.in_source(c.text, source)]
+    verdict.unsupported = [c for c in verdict.unsupported if not fact_checker.in_source(c.text, source, strict=True)]
     if verdict.unsupported:
         _apply_fact_check(
             draft, verdict.cleaned_cv_markdown, verdict.cleaned_cover_letter_markdown, verdict.unsupported
@@ -307,9 +309,17 @@ async def apply(
     scores: list[int] = []
     must_restore: list[RemovedItem] = []
     letter_todo: list[str] = []  # a levél teendői: túl rövid, vagy a saját levél gondolata kimaradt
-    best: tuple[tuple[int, int], Draft, list[RemovedItem], int, list[str]] | None = None
+    best: tuple[tuple[int, int], Draft, list[RemovedItem], int, list[str], bool] | None = None
     # A hossz-ellenőrzés a valódi modellnek szól; a mock író szándékosan rövid sablonlevelet ír.
+    # (Demóbiztosítéknál – FallbackLLM – körönként derül ki, hogy az írót a mock helyettesítette-e.)
     check_length = getattr(llm, "mode", "") != "mock"
+    # A saját levél gondolatait csak azonos nyelven lehet szavanként visszakeresni: angol hirdetésnél
+    # az író lefordítja a magyar levelet, és a szótövek nem egyeznek (téves „kimaradt” jelzés lenne).
+    own_letter_lang = (
+        "hu" if re.search(r"[áéíóöőúüű]", cover_letter, re.I) or fact_checker.text_language(cover_letter) == "hu"
+        else "en"
+    )
+    own_letter_check = cover_letter if own_letter_lang == analysis.language else ""
 
     # +1: egy javító kör, ha az utolsó körben is kimaradt valami, ami kapcsolódik a hirdetéshez.
     for round_number in range(1, config.MAX_ROUNDS + 2):
@@ -357,7 +367,10 @@ async def apply(
                 for item in fact_checker.silently_dropped(cv_text, draft.cv_markdown, draft.removed_items)
                 if fact_checker._norm(item.text) not in known
             ]
-        letter_todo = fact_checker.letter_issues(cover_letter, draft.cover_letter_markdown, check_length=check_length)
+        round_check_length = check_length and "writer" not in getattr(llm, "backup_agents", ())
+        letter_todo = fact_checker.letter_issues(
+            own_letter_check, draft.cover_letter_markdown, check_length=round_check_length
+        )
         if draft.removed_items:
             await run.emit(
                 "writer_removed", round=round_number, items=[item.model_dump() for item in draft.removed_items]
@@ -398,14 +411,14 @@ async def apply(
         # modell 8-ról 6 pontra rontott, és a hiányzó sorokat sem tette vissza.)
         key = (len(must_restore) + len(letter_todo), -overall)
         if best is None or key < best[0]:
-            best = (key, draft.model_copy(deep=True), list(must_restore), overall, list(letter_todo))
+            best = (key, draft.model_copy(deep=True), list(must_restore), overall, list(letter_todo), round_check_length)
 
         # Akkor állunk meg, ha a pontszám megvan ÉS nem maradt ki tévesen semmi az eredetiből.
         if overall >= config.TARGET_SCORE and not must_restore and not letter_todo:
             break
 
     assert best is not None
-    _, draft, must_restore, final_score, letter_todo = best
+    _, draft, must_restore, final_score, letter_todo, best_check_length = best
     # Záró ellenőrzés a végleges anyagon: egy független, második átnézés, mert az író az utolsó
     # körben átfogalmazva is visszacsempészhet egy korábban törölt állítást.
     await run.emit("agent_start", agent="fact_checker", detail="Záró ellenőrzés a végleges anyagon")
@@ -454,5 +467,7 @@ async def apply(
         restored_items=[item.model_dump() for item in restored],
         still_missing=[item.model_dump() for item in must_restore],
         # A záró ellenőrzés után a levélre újra: ha túl rövid lett, vagy a saját levél gondolata hiányzik.
-        letter_warnings=fact_checker.letter_issues(cover_letter, draft.cover_letter_markdown, check_length=check_length),
+        letter_warnings=fact_checker.letter_issues(
+            own_letter_check, draft.cover_letter_markdown, check_length=best_check_length
+        ),
     )

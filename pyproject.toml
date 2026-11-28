@@ -12,6 +12,7 @@ dependencies = [
     "pydantic>=2.7",
     "pypdf>=5.0",
     "python-dotenv>=1.0",
+    "cryptography>=42",
 ]
 
 [project.optional-dependencies]

@@ -147,6 +147,10 @@ async def find_leads(
                 if not leads:
                     raise
                 break  # egy későbbi oldal hibája miatt nem dobjuk el a már megtalált hirdetéseket
+            except Exception as exc:  # váratlan hiba (Playwright, furcsa oldal): olvasható üzenet
+                if not leads:
+                    raise BrowserError(f"Az oldalt nem sikerült feldolgozni: {url}") from exc
+                break
             before = len(leads)
             _collect(leads, page, decision, visited, filters)
             if on_step:

@@ -12,6 +12,12 @@ rem OmniRoute (AI-gateway): csak akkor kell, ha a .env-ben be van allitva (OMNIR
 rem A gep ujrainditasa utan nem fut, ezert ha nem figyel a portja, kulon (kis meretu) ablakban
 rem elinditjuk, es megvarjuk, amig kesz. Azt az ablakot hagyd nyitva, az maga a gateway.
 if not exist ".env" goto omniroute_done
+rem Ha masik mod van kivalasztva (pl. a tanari univerzalis kulcs: HIRED_API_KEY), nem kell az OmniRoute.
+findstr /r /c:"^HIRED_LLM=omniroute" ".env" >nul 2>nul
+if not errorlevel 1 goto omniroute_needed
+findstr /r /c:"^HIRED_LLM=api" /c:"^HIRED_LLM=claude" /c:"^HIRED_LLM=mock" /c:"^HIRED_API_KEY=..*" ".env" >nul 2>nul
+if not errorlevel 1 goto omniroute_done
+:omniroute_needed
 findstr /r /c:"^OMNIROUTE_BASE_URL=..*" ".env" >nul 2>nul
 if errorlevel 1 goto omniroute_done
 powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 20128 -State Listen -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"
@@ -39,7 +45,10 @@ if errorlevel 1 (
 rem Ha a szerver mar fut, csak a bongeszot nyitjuk meg.
 powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) { exit 1 }"
 if errorlevel 1 (
+    echo A HIRED mar fut, csak a feluletet nyitom meg.
+    echo Ha kozben valtozott a .env ^(pl. uj kulcs^), zard be a "HIRED" ablakot, es inditsd ujra ezt a fajlt.
     powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0open_hired.ps1"
+    timeout /t 8 >nul
     exit /b
 )
 

@@ -14,9 +14,40 @@
         <h1 class="logo">HIRED</h1>
         <p class="tagline"><b>H</b>opefully <b>I</b>’ll <b>R</b>eally be <b>E</b>mploye<b>D</b> <span class="sep">·</span> többügynökös jelentkezés-asszisztens</p>
       </div>
-      <span id="mode" class="mode" title="Melyik motor fut az ügynökök mögött">…</span>
+      <div class="hero-side">
+        <span id="mode" class="mode" title="Melyik motor fut az ügynökök mögött">…</span>
+        <button id="key-open" class="key-button" type="button" title="Saját API-kulcs megadása">API-kulcs</button>
+      </div>
     </div>
   </header>
+
+  <dialog id="key-dialog" class="key-dialog">
+    <form id="key-form" method="dialog">
+      <h2>Saját API-kulcs</h2>
+      <p class="hint">OpenAI, Anthropic (Claude), Google Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral vagy egy
+        egyetemi gateway kulcsa. A HIRED kipróbálja, és újraindítás nélkül átvált rá. A kulcs csak ezen a gépen marad.</p>
+      <label class="field">Kulcs
+        <input id="key-input" type="password" autocomplete="off" spellcheck="false" placeholder="pl. sk-…, AIza…, sk-ant-…">
+      </label>
+      <details class="key-advanced">
+        <summary>Cím és modell (csak ha kaptál hozzá)</summary>
+        <label class="field">Cím (base URL)
+          <input id="key-base-url" type="text" autocomplete="off" spellcheck="false" placeholder="pl. https://llm.egyetem.hu/v1">
+        </label>
+        <label class="field">Modell
+          <input id="key-model" type="text" autocomplete="off" spellcheck="false" placeholder="üresen: automatikus választás">
+        </label>
+      </details>
+      <label class="check"><input id="key-remember" type="checkbox"> Megjegyzés ezen a gépen (a következő indításkor is ez legyen)</label>
+      <ul id="key-log" class="key-log" hidden></ul>
+      <p id="key-error" class="error"></p>
+      <div class="key-actions">
+        <button id="key-try" class="button primary" type="button">Kipróbálás és használat</button>
+        <button id="key-mock" class="button" type="button" title="Szabályalapú ügynökök, kulcs nélkül">Mock mód</button>
+        <button class="button" value="cancel">Bezárás</button>
+      </div>
+    </form>
+  </dialog>
 
   <main>
     <section class="card" id="inputs">
@@ -116,7 +147,7 @@
         </div>
       </div>
       <div id="pipeline" class="pipeline"></div>
-      <p class="loop-note">Az író, a tényellenőr és a HR-kritikus hurokban dolgozik: legfeljebb <span id="max-rounds">3</span> kör, vagy amíg a pontszám el nem éri a <span id="target">8</span>-at.</p>
+      <p class="loop-note">Az író, a tényellenőr és a HR-kritikus hurokban dolgozik: legfeljebb <span id="max-rounds">3</span> kör (+1 javító kör, ha valami kimaradt), vagy amíg a pontszám el nem éri a <span id="target">8</span>-at.</p>
       <div id="run-error" class="error"></div>
     </section>
 

@@ -17,6 +17,7 @@ from typing import TypeVar
 from pydantic import BaseModel
 
 from . import config
+from .llm import LLMError
 from .models import (
     BrowsedJob,
     BrowseStep,
@@ -45,7 +46,12 @@ TECH = [
     "Spring", "Node.js", "C#", "C++", "pandas", "Excel", "Power BI", "Figma", "Jest", "pytest",
     "Scrum", "GraphQL",
 ]
-_TECH_PATTERNS = {name: re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE) for name in TECH}
+# Ezek köznapi szavak is („spring 2025”, „I excel at…”, „react quickly”): csak a pontos írásmód számít.
+_CASE_SENSITIVE = {"Spring", "React", "Excel", "Flask", "Jest", "Angular", "Vue", "Kafka", "Azure", "Scrum", "Git"}
+_TECH_PATTERNS = {
+    name: re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", 0 if name in _CASE_SENSITIVE else re.IGNORECASE)
+    for name in TECH
+}
 
 _MUST_HEADING = re.compile(r"elvárás|követelmény|amit kérünk|requirement|must.have|what you bring|you have", re.I)
 _NICE_HEADING = re.compile(r"előny|plusz|nice.to.have|bonus|preferred", re.I)
@@ -272,18 +278,21 @@ def _writer(inputs: dict[str, str]) -> Draft:
     shared = [keyword for keyword in analysis.keywords if keyword in cv_tech]
 
     parts = [f"# {name}"]
-    if round_number >= 3:
+    # Nem IT-s hirdetésnél (ápoló, villanyszerelő…) a technológia-kulcsszavak listája üres lehet:
+    # üres felsorolást és „Releváns ismereteim: .” mondatot nem írunk.
+    if round_number >= 3 and shared:
         parts.append(("**Keywords:** " if english else "**Kulcsszavak:** ") + ", ".join(shared))
     if round_number >= 2:
         parts.append("## " + ("Summary" if english else "Szakmai összefoglaló"))
-        parts.append(
-            f"Applying for the {title} role. Relevant skills: {', '.join(shared)}."
-            if english else
-            f"A(z) {title} pozícióra jelentkezem. Releváns ismereteim: {', '.join(shared)}."
-        )
+        if english:
+            summary = f"Applying for the {title} role." + (f" Relevant skills: {', '.join(shared)}." if shared else "")
+        else:
+            summary = f"A(z) {title} pozícióra jelentkezem." + (f" Releváns ismereteim: {', '.join(shared)}." if shared else "")
+        parts.append(summary)
         highlights = list(dict.fromkeys(row.evidence for row in proven))[:5]
-        parts.append("## " + ("Most relevant experience" if english else "A pozícióhoz leginkább illő tapasztalat"))
-        parts.append("\n".join(f"- {line}" for line in highlights))
+        if highlights:
+            parts.append("## " + ("Most relevant experience" if english else "A pozícióhoz leginkább illő tapasztalat"))
+            parts.append("\n".join(f"- {line}" for line in highlights))
     parts.append(body)
 
     # A levélbe csak olyan elvárás kerül, aminek minden technológiája szerepel az önéletrajzban.
@@ -296,7 +305,11 @@ def _writer(inputs: dict[str, str]) -> Draft:
         greeting = f"Dear {company} team," if round_number >= 2 else "Dear Hiring Manager,"
         paragraphs = [greeting, f"I am writing to apply for the {title} position.", *own]
         if round_number >= 2:
-            paragraphs.append("Here is how my background matches what you are looking for:\n\n" + bullets)
+            paragraphs.append(
+                "Here is how my background matches what you are looking for:\n\n" + bullets
+                if bullets else
+                "My CV details the experience that relates to the requirements in your posting."
+            )
         if round_number >= 3:
             paragraphs.append(
                 f"What draws me to {company} is the chance to grow in this role; where I lack experience, "
@@ -310,6 +323,8 @@ def _writer(inputs: dict[str, str]) -> Draft:
         if round_number >= 2:
             paragraphs.append(
                 "Az elvárásaik közül az alábbiakra tudok konkrét tapasztalatot felmutatni:\n\n" + bullets
+                if bullets else
+                "A hirdetés elvárásaihoz kapcsolódó tapasztalatomat az önéletrajzom részletezi."
             )
         if round_number >= 3:
             paragraphs.append(
@@ -542,6 +557,10 @@ _HANDLERS = {
 }
 
 
+def has_handler(agent: str) -> bool:
+    return agent in _HANDLERS
+
+
 class MockLLM:
     mode = "mock"
     model = "mock (szabályalapú, nem AI)"
@@ -555,8 +574,11 @@ class MockLLM:
         schema: type[T],
         effort: str = "medium",
     ) -> T:
+        handler = _HANDLERS.get(agent)
+        if handler is None:
+            raise LLMError(f"A(z) {agent} ügynöknek nincs szabályalapú (mock) változata.")
         if config.MOCK_DELAY > 0:
             await asyncio.sleep(config.MOCK_DELAY)
-        result = _HANDLERS[agent](inputs)
+        result = handler(inputs)
         assert isinstance(result, schema)
         return result

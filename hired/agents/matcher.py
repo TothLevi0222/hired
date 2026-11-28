@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ..llm import LLM
-from ..models import JobAnalysis, JobLead, JobLeadList, MatchTable, QuickScore, QuickScoreList
+from ..models import JobAnalysis, JobLead, JobLeadList, MatchRow, MatchTable, QuickScore, QuickScoreList
 
 QUICK_SYSTEM = """\
 Te a HIRED illesztő ügynöke vagy, gyors előszűrés módban. Kapsz egy önéletrajzot és egy listát
@@ -44,9 +44,23 @@ async def quick_score(llm: LLM, cv_text: str, leads: list[JobLead]) -> list[Quic
         effort="low",
     )
     known = {lead.id for lead in leads}
-    scores = [score for score in result.scores if score.job_id in known]
-    for score in scores:
-        score.score = max(0, min(100, score.score))
+    scores: list[QuickScore] = []
+    seen: set[str] = set()
+    for score in result.scores:
+        job_id = score.job_id.strip()
+        if job_id not in known and f"web-{job_id}" in known:
+            job_id = f"web-{job_id}"  # a modell néha lehagyja az előtagot
+        if job_id in known and job_id not in seen:
+            seen.add(job_id)
+            score.job_id = job_id
+            score.score = max(0, min(100, score.score))
+            scores.append(score)
+    # Amit a modell nem pontozott (kihagyta vagy átírta az id-ját), az nem tűnhet el csendben.
+    scores += [
+        QuickScore(job_id=lead.id, score=0, reason="A modell ezt a hirdetést nem pontozta – nézd meg kézzel.")
+        for lead in leads
+        if lead.id not in seen
+    ]
     return sorted(scores, key=lambda score: score.score, reverse=True)
 
 
@@ -62,6 +76,23 @@ async def match(llm: LLM, cv_text: str, projects: str, analysis: JobAnalysis) ->
         schema=MatchTable,
         effort="medium",
     )
-    known = {requirement.id for requirement in analysis.requirements}
-    table.rows = [row for row in table.rows if row.requirement_id in known]
+    # Követelményenként pontosan egy sor, az elemzés sorrendjében. A modell néha kihagy egy sort,
+    # megismétel egyet, vagy kisbetűvel írja az id-t; a kihagyott követelmény nem tűnhet el (különben
+    # a hiánylistából és a kódszintű őr elől is kiesne), ezért „hianyzik”-ként pótoljuk.
+    by_id: dict[str, MatchRow] = {}
+    for row in table.rows:
+        row.requirement_id = row.requirement_id.strip().upper()
+        by_id.setdefault(row.requirement_id, row)
+    table.rows = [
+        by_id.get(requirement.id.upper())
+        or MatchRow(
+            requirement_id=requirement.id,
+            status="hianyzik",
+            evidence="",
+            suggestion="Az illesztő ezt a követelményt nem értékelte – ellenőrizd kézzel.",
+        )
+        for requirement in analysis.requirements
+    ]
+    for row, requirement in zip(table.rows, analysis.requirements):
+        row.requirement_id = requirement.id  # az eredeti írásmód, hogy a felület megtalálja
     return table

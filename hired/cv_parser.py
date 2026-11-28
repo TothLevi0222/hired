@@ -34,6 +34,7 @@ _SECTION = re.compile(
     r"technical skills|languages|summary|profile|about me|contact|certifications|interests|references)\s*:?$",
     re.IGNORECASE,
 )
+_GENERIC_TITLE = re.compile(r"^(szakmai\s+)?(önéletrajz|életrajz|curriculum vitae|cv|resume|résumé)$", re.IGNORECASE)
 _DATE_RANGE = re.compile(r"((19|20)\d{2}|jelenleg|present|now|napjainkig)", re.IGNORECASE)
 
 
@@ -148,10 +149,12 @@ def _prev_end(row: list[_Frag], frag: _Frag) -> float:
 def _pdf_lines(data: bytes) -> list[Line]:
     """A PDF sorai olvasási sorrendben (hasábonként), betűmérettel és félkövér jelzéssel."""
     from pypdf import PdfReader
-    from pypdf.errors import PdfReadError
+    from pypdf.errors import DependencyError, FileNotDecryptedError
 
     try:
         reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted:
+            reader.decrypt("")  # „szerkesztés/nyomtatás tiltva” PDF: üres jelszóval nyitható
         lines: list[Line] = []
         for page in reader.pages:
             fragments = _page_fragments(page)
@@ -164,7 +167,11 @@ def _pdf_lines(data: bytes) -> list[Line]:
                 text = _join(row)
                 if text:
                     lines.append(Line(text, max(f.size for f in row), all(f.bold for f in row)))
-    except (PdfReadError, ValueError, KeyError) as exc:
+    except (FileNotDecryptedError, DependencyError) as exc:
+        raise CvParseError(
+            "A PDF védett (titkosított). Mentsd el védelem nélkül, vagy töltsd fel Word/Markdown formában."
+        ) from exc
+    except Exception as exc:  # bármilyen pypdf-hiba: olvasható üzenet, ne 500-as szerverhiba
         raise CvParseError("Nem sikerült beolvasni a PDF-et.") from exc
     return lines
 
@@ -204,6 +211,23 @@ def lines_to_markdown(lines: list) -> str:
         # Félkövér, rövid, nem mondat: munkahely / pozíció / végzettség megnevezése.
         return line.bold and len(line.text) <= 90 and not line.text.endswith((".", ";")) and not _BULLET.match(line.text)
 
+    # Az „ÖNÉLETRAJZ” / „Curriculum Vitae” címsor nem a név.
+    if len(lines) > 1 and _GENERIC_TITLE.match(lines[0].text.strip(" :#")):
+        lines = lines[1:]
+    # A név a lap tetején a legnagyobb betűs sor. Oldalsávos elrendezésnél nem mindig az első
+    # (a bal hasáb „KAPCSOLAT” sora megelőzheti a jobb hasáb tetején lévő nevet): előre tesszük.
+    candidates = [
+        i for i, line in enumerate(lines[:10])
+        if line.size and len(line.text) <= 40 and not _SECTION.match(line.text)
+        and not _BULLET.match(line.text) and not re.search(r"[\d@/]", line.text)
+    ]
+    if candidates:
+        top = max(candidates, key=lambda i: (lines[i].size, -i))
+        if top and lines[top].size > lines[0].size + 0.5:
+            end = top + 1
+            while end < len(lines) and abs(lines[end].size - lines[top].size) < 0.5 and end - top < 3:
+                end += 1
+            lines = lines[top:end] + lines[:top] + lines[end:]
     # Név: a legelső sor, és a közvetlenül alatta lévő, ugyanolyan nagy betűs sor(ok).
     name_parts = [lines[0].text.lstrip("# ").strip()]
     index = 1
@@ -288,13 +312,53 @@ def pdf_to_markdown(data: bytes) -> str:
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
+_MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+# Ezek alá nem megyünk le egy bekezdés szövegénél: a szövegdoboz külön bekezdésekként jön (lásd
+# _textboxes), a Fallback pedig ugyanannak a szövegdoboznak a régi (VML) másolata.
+_SKIP_IN_PARAGRAPH = (f"{_MC}Fallback", f"{_W}txbxContent")
+
+
+def _runs(node):
+    for child in node:
+        if child.tag in _SKIP_IN_PARAGRAPH:
+            continue
+        if child.tag == f"{_W}t":
+            yield child.text or ""
+        elif child.tag == f"{_W}tab":
+            yield "\t"
+        elif child.tag in (f"{_W}br", f"{_W}cr"):
+            yield "\n"  # Shift+Enter: sortörés a bekezdésen belül
+        else:
+            yield from _runs(child)
+
+
+def _textboxes(node):
+    """A bekezdésbe ágyazott szövegdobozok tartalma (a Fallback-másolat nélkül)."""
+    for child in node:
+        if child.tag == f"{_MC}Fallback":
+            continue
+        if child.tag == f"{_W}txbxContent":
+            yield child
+        else:
+            yield from _textboxes(child)
+
+
+def _blocks(parent):
+    """A tartalom blokkjai; a tartalomvezérlők (w:sdt) és egyéb burkolók kibontva."""
+    for block in parent:
+        if block.tag == f"{_W}sdt":
+            content = block.find(f"{_W}sdtContent")
+            if content is not None:
+                yield from _blocks(content)
+        elif block.tag in (f"{_W}customXml", f"{_W}smartTag"):
+            yield from _blocks(block)
+        else:
+            yield block
+
+
 def _docx_paragraph(paragraph) -> tuple[str, str]:
-    text = "".join(
-        node.text or ("\t" if node.tag == f"{_W}tab" else "")
-        for node in paragraph.iter()
-        if node.tag in (f"{_W}t", f"{_W}tab")
-    )
-    text = re.sub(r"\s+", " ", text).strip()
+    pieces = "".join(_runs(paragraph)).split("\n")
+    text = "\n".join(piece for piece in (re.sub(r"\s+", " ", piece).strip() for piece in pieces) if piece)
     props = paragraph.find(f"{_W}pPr")
     style = ""
     is_list = False
@@ -350,22 +414,51 @@ def docx_to_markdown(data: bytes) -> str:
                 out.extend(["", text])
         previous = kind
 
-    for block in list(body) if body is not None else []:
-        if block.tag == f"{_W}p":
-            emit(*_docx_paragraph(block))
-        elif block.tag == f"{_W}tbl":
-            # Táblázat (gyakori kéthasábos Word-sablonokban): soronként, a cellák egymás után.
-            for row in block.iter(f"{_W}tr"):
-                cells = []
-                for cell in row.iter(f"{_W}tc"):
-                    parts = [text for kind, text in (_docx_paragraph(p) for p in cell.iter(f"{_W}p")) if text]
-                    if parts:
-                        cells.append(" ".join(parts))
-                if len(cells) == 2 and len(cells[0]) <= 40:
-                    emit("bullet", f"{cells[0]}: {cells[1]}")
-                else:
-                    for text in cells:
-                        emit("text", text)
+    def emit_paragraph(kind: str, text: str) -> None:
+        # Sortörés (Shift+Enter): címsorban és listaelemben szóköz, sima szövegben külön sor.
+        if kind == "text":
+            for piece in text.split("\n"):
+                emit("text", piece)
+        else:
+            emit(kind, text.replace("\n", " "))
+
+    def simple_cell(cell) -> str | None:
+        """Egybekezdéses, sima szövegű cella szövege; különben None (azt blokkonként dolgozzuk fel)."""
+        blocks = list(_blocks(cell))
+        if any(block.tag == f"{_W}tbl" for block in blocks):
+            return None
+        parts = [_docx_paragraph(block) for block in blocks if block.tag == f"{_W}p"]
+        parts = [(kind, text) for kind, text in parts if text]
+        if len(parts) == 1 and parts[0][0] in ("text", "bullet") and "\n" not in parts[0][1]:
+            return parts[0][1]
+        return "" if not parts else None
+
+    def walk(parent) -> None:
+        for block in _blocks(parent):
+            if block.tag == f"{_W}p":
+                for box in _textboxes(block):
+                    walk(box)
+                emit_paragraph(*_docx_paragraph(block))
+            elif block.tag == f"{_W}tbl":
+                # Táblázat: a „címke | érték” sorok felsorolássá válnak; az elrendezési táblázat
+                # (kéthasábos Word-sablon: oldalsáv + fő hasáb) celláit blokkonként dolgozzuk fel,
+                # hogy a címsorok és felsorolások megmaradjanak.
+                for row in block.findall(f"{_W}tr"):
+                    cells = row.findall(f"{_W}tc")
+                    texts = [simple_cell(cell) for cell in cells]
+                    if all(text is not None for text in texts):
+                        filled = [text for text in texts if text]
+                        if len(filled) == 2 and len(filled[0]) <= 40:
+                            emit("bullet", f"{filled[0]}: {filled[1]}")
+                        else:
+                            for text in filled:
+                                emit("text", text)
+                    else:
+                        for cell in cells:
+                            walk(cell)
+
+    if body is not None:
+        walk(body)
     markdown = "\n".join(out).strip()
     if not markdown:
         raise CvParseError("A Word-fájlban nem találtam szöveget.")
@@ -377,6 +470,13 @@ def docx_to_markdown(data: bytes) -> str:
 
 # --- motivációs levél: sima bekezdések, címsorok nélkül ------------------------------------------
 
+_LETTER_FRAME = re.compile(
+    r"^(tisztelt|kedves|dear|hello|hi|szia|üdvözlettel|udvozlettel|tisztelettel|köszönettel|koszonettel|baráti üdvözlettel|"
+    r"best regards|kind regards|regards|sincerely|yours)\b",
+    re.IGNORECASE,
+)
+
+
 def letter_text(filename: str, data: bytes) -> str:
     """Feltöltött motivációs levél szövege bekezdésekre bontva (önéletrajz-formázás nélkül)."""
     name = filename.lower()
@@ -384,8 +484,12 @@ def letter_text(filename: str, data: bytes) -> str:
         paragraphs: list[str] = []
         for line in pdf_lines(data):
             text = line.text.strip()
-            # Egy bekezdés folytatása, ha az előző sor nem mondatvégi írásjellel ér véget.
-            if paragraphs and paragraphs[-1] and not paragraphs[-1].endswith((".", "!", "?", ":", ",")):
+            # Egy bekezdés folytatása, ha az előző sor nem mondatvégi írásjellel ér véget. Vessző
+            # csak a megszólítás („Tisztelt …,”) és az elköszönés („Üdvözlettel,”) után zár bekezdést;
+            # a sorkizárt szövegben sok sor vesszővel törik.
+            last = paragraphs[-1] if paragraphs else ""
+            ends = last.endswith((".", "!", "?", ":")) or (last.endswith(",") and _LETTER_FRAME.match(last))
+            if last and not ends:
                 paragraphs[-1] = f"{paragraphs[-1]} {text}"
             else:
                 paragraphs.append(text)
@@ -405,13 +509,18 @@ def extract_text(filename: str, data: bytes) -> str:
     if name.endswith(".docx"):
         return docx_to_markdown(data).strip()
     if name.endswith((".md", ".markdown", ".txt")):
+        if data[:2] in (b"\xff\xfe", b"\xfe\xff"):  # Jegyzettömb „Unicode” (UTF-16) mentése
+            try:
+                return data.decode("utf-16").strip()
+            except UnicodeDecodeError as exc:
+                raise CvParseError("A fájl kódolását nem tudtam felismerni.") from exc
         try:
             return data.decode("utf-8-sig").strip()
         except UnicodeDecodeError:
-            try:
-                return data.decode("cp1250").strip()  # régebbi magyar Windows-os szövegfájl
-            except UnicodeDecodeError as exc:
-                raise CvParseError("A fájl kódolását nem tudtam felismerni.") from exc
+            text = data.decode("cp1250", errors="replace").strip()  # régebbi magyar Windows-os fájl
+            if "\x00" in text:
+                raise CvParseError("A fájl kódolását nem tudtam felismerni. Mentsd el UTF-8 kódolással.")
+            return text
     if name.endswith(".doc"):
         raise CvParseError("A régi .doc formátumot nem tudom olvasni – mentsd el Wordben .docx-ként vagy PDF-ként.")
     raise CvParseError("PDF, Word (.docx), Markdown (.md) vagy .txt önéletrajzot tudok beolvasni.")

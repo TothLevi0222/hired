@@ -51,12 +51,37 @@ Mindkét ablakot (HIRED és OmniRoute) hagyd nyitva, amíg használod.
 | Mód | Mikor fut | Mire jó |
 |---|---|---|
 | **mock** | ha nincs API-kulcs (ez az alapértelmezés) | Szabályalapú, **nem AI** ügynökök: kulcsszó-egyeztetés és sablonok. A kritikus pontszáma itt a tervezet mérhető jellemzőiből számolt érték (kulcsszavak aránya és helye, számszerű adatok, a levél személyre szabottsága stb.), tehát anyagonként más, de mechanikus mérés, nem toborzói ítélet. A karmester és a felület fejlesztéséhez, tesztekhez, és tartaléknak, ha a demón nincs hálózat. |
+| **api** | ha van `HIRED_API_KEY` (pl. a tanártól kapott univerzális kulcs) | Bármely OpenAI-kompatibilis szolgáltató vagy gateway (OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral, egyetemi LiteLLM…). A cím a kulcs elejéből, a modell a szolgáltató listájából jön, ha nincs megadva. Beállítás és kipróbálás: lásd lent. |
 | **omniroute** | ha meg van adva az `OMNIROUTE_BASE_URL` | Valódi modellhívások az [OmniRoute](https://github.com/diegosouzapw/OmniRoute) AI-gatewayen keresztül (OpenAI-kompatibilis `/chat/completions`). A gateway választja ki a szolgáltatót, és vált tartalékmodellre. A kimenetet a HIRED a Pydantic-sémával ellenőrzi, hibánál egyszer visszaküldi javításra. |
 | **claude** | ha van `ANTHROPIC_API_KEY` | Valódi modellhívások közvetlenül az Anthropic SDK-val, strukturált (Pydantic-sémás) kimenettel. |
 
 Az éles módhoz másold le a `.env.example` fájlt `.env` néven, és írd bele a kulcsot. A `.env` nincs verziókezelve – **kulcsot soha ne commitoljatok**.
 
 > Az éles (claude) mód kódja megvan, de API-kulcs hiányában még **nem volt kipróbálva** – az első éles futásnál számítsatok prompt- és sémafinomításra.
+
+## Saját vagy tanári API-kulcs
+
+**A legegyszerűbb, bárkinek:** a felület jobb felső sarkában az **API-kulcs** gomb. Ide bárki bemásolhatja a saját kulcsát (OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral vagy egy egyetemi gateway kulcsát). A HIRED kipróbálja, és újraindítás nélkül átvált rá. A „Megjegyzés ezen a gépen” bejelölésével a következő indításkor is ez marad (a `.env`-be kerül). A kulcs csak az adott gépen marad, és a felületre sosem kerül vissza. Ugyanitt a **Mock mód** gombbal kulcs nélkül is folytatható a bemutató.
+
+### Parancssorból (a tanári kulcshoz ajánlott, mert teljes próbafutást is végez)
+
+A kulcsot csak az előadás előtt kapjuk meg, és nem tudjuk előre, melyik szolgáltatóé. Ezért **egy lépésben** be lehet állítani és ki lehet próbálni:
+
+```powershell
+.\kulcs_beallitas.bat --teljes
+```
+
+1. Bekéri a kulcsot. Gépelés közben nem látszik, a képernyőn később is csak az eleje és a vége jelenik meg, így kivetítőn is biztonságos.
+2. A kulcs elejéből kitalálja a szolgáltatót: `sk-ant-` → Anthropic, `AIza` → Gemini, `sk-or-` → OpenRouter, `gsk_` → Groq, `xai-` → xAI, `sk-…` → OpenAI (ha ott nem jó, a DeepSeeket, a Mistralt és az OpenRoutert is megpróbálja).
+3. Lekéri a modelllistát, kiválasztja a legalkalmasabb chatmodellt, küld egy apró kérést, majd egy sémás (JSON) kérést, pont úgy, ahogy az ügynökök.
+4. `--teljes` esetén végigfuttat egy teljes jelentkezést a demó-önéletrajzzal (néhány perc), és ügynökönként kiírja az időket.
+5. Ha működik, beírja a `.env`-be (`HIRED_LLM=api`, `HIRED_API_KEY`, `HIRED_API_BASE_URL`, `HIRED_API_MODEL`). A régi `.env` megmarad `.env.bak` néven. Utána: `start_hired.bat`.
+
+Ha a tanár címet (base URL) vagy modellnevet is ad: `kulcs_beallitas.bat --cim https://…/v1 --modell …`. Ha a kulcsot egyik szolgáltató sem fogadja el, a program kiírja, és a HIRED az eddigi beállítással (vagy mock módban) indul.
+
+A kliens magától kezeli a szolgáltatók ismert eltéréseit: `max_completion_tokens` (újabb OpenAI-modellek), kisebb kimeneti korlát, levágott válasz (újrapróbálás nagyobb korláttal), JSON-séma nélküli modellek, streamelés helyett egyben érkező válasz, és a rate limit. Ez utóbbi közös kulcsnál valószínű, mert az egész csoport ugyanazt a keretet használja.
+
+**Demóbiztosíték (alapból bekapcsolva, `HIRED_FALLBACK=off` kapcsolja ki):** egy véglegesen sikertelen éles hívás helyett az adott ügynök a mockkal fut tovább, így a bemutató nem áll le. A felület módjelzője ilyenkor narancssárga lesz, és kiírja, hányszor kellett a tartalékhoz nyúlni. Így a bemutatón nem tűnik AI-eredménynek az, ami nem az.
 
 ## Felépítés
 
@@ -73,7 +98,9 @@ hired/
     critic.py          HR-kritikus – szempontonkénti 1–10 pont
   rubrics.py         a kritikus szempontrendszere szintenként
   models.py          az ügynökök közti adatszerkezetek (= a modell kimeneti sémái)
-  llm.py             közös LLM-réteg (OmniRoute / Claude), promptinjekció elleni szabály minden ügynöknél
+  llm.py             közös LLM-réteg (univerzális OpenAI-kompatibilis / OmniRoute / Claude, mock tartalék), promptinjekció elleni szabály minden ügynöknél
+  providers.py       univerzális kulcs: szolgáltató felismerése a kulcsból, modellválasztás
+  keycheck.py        a kulcs beállítása és élő kipróbálása (kulcs_beallitas.bat)
   mock_llm.py        szabályalapú helyettesítő ügynökök
   sources.py         honnan jönnek az értesítő e-mailek (demó-postafiók / Gmail MCP)
   browser.py         oldal megnyitása (Playwright vagy HTTP), pillanatkép; SSRF-védelem (minden kérés és átirányítás ellenőrzése), robots.txt

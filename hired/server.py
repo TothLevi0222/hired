@@ -11,18 +11,21 @@ import binascii
 import json
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from urllib.parse import urlparse
+
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
-from . import config, orchestrator
+from . import config, keycheck, orchestrator
 from .agents import browser_scout, cv_formatter
 from .browser import PROFESSION_REGIONS, BrowserError, check_url, make_browser, profession_search_url
 from .models import SearchFilters
 from .cv_parser import CvParseError, extract_text, letter_text, lines_to_markdown, pdf_lines
-from .llm import LLMError, make_llm
+from .llm import FallbackLLM, LLMError, OpenAICompatLLM, make_llm
+from .mock_llm import MockLLM
 from .sources import FixtureInbox, saved_posting
 
 llm = make_llm()
@@ -119,6 +122,10 @@ def _register(run: orchestrator.Run) -> orchestrator.Run:
     return run
 
 
+# A PDF-önéletrajz modelles átrendezésére legfeljebb ennyit várunk (utána a szabályalapú marad).
+CV_FORMAT_TIMEOUT = 25.0
+
+
 def _require(text: str, what: str) -> str:
     if not text.strip():
         raise HTTPException(status_code=422, detail=f"Hiányzik: {what}.")
@@ -130,11 +137,74 @@ def get_config() -> dict:
     return {
         "mode": llm.mode,
         "model": llm.model,
+        "provider": getattr(llm, "label", ""),
+        # Demóbiztosíték: hányszor futott mock tartalék egy sikertelen éles hívás helyett.
+        "fallback": config.FALLBACK == "mock" and llm.mode != "mock",
+        "fallbacks": getattr(llm, "fallbacks", 0),
+        "last_error": getattr(llm, "last_error", ""),
         "browser": browser.name,
         "max_rounds": config.MAX_ROUNDS,
         "target_score": config.TARGET_SCORE,
         "regions": [{"id": key, "label": label} for key, (label, _) in PROFESSION_REGIONS.items()],
     }
+
+
+# --- saját API-kulcs a felületről -----------------------------------------------------------
+# Bárki (csapattárs, aki letöltötte a GitHubról) a saját kulcsát a felületen adhatja meg: a HIRED
+# ugyanazzal a próbával ellenőrzi, mint a kulcs_beallitas.bat, és újraindítás nélkül átvált rá.
+# A kulcs csak ezen a gépen marad (memóriában, vagy kérésre a .env-ben), és sosem kerül vissza
+# a felületre.
+
+class LlmSettings(BaseModel):
+    api_key: str = Field(max_length=500)
+    base_url: str = Field("", max_length=500)
+    model: str = Field("", max_length=200)
+    remember: bool = False  # beírja a .env-be, hogy a következő indításkor is ez legyen
+
+
+def _own_page_only(request: Request) -> None:
+    """Beállítást csak a saját felület küldhet: egy idegen weboldal se a kulcsot, se a módot
+    ne tudja átállítani (JSON-kérés + saját eredet; a Host-ellenőrzést a middleware végzi)."""
+    if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
+        raise HTTPException(status_code=415, detail="JSON-kérés kell.")
+    origin = request.headers.get("origin")
+    allowed = {host.strip("[]") for host in config.ALLOWED_HOSTS}
+    if origin and (urlparse(origin).hostname or "") not in allowed:
+        raise HTTPException(status_code=403, detail="Beállítást csak a HIRED saját felülete küldhet.")
+
+
+@app.post("/api/settings/llm")
+async def set_llm(settings: LlmSettings, request: Request) -> dict:
+    global llm
+    _own_page_only(request)
+    result = await keycheck.probe(settings.api_key, settings.base_url, settings.model)
+    if not result["ok"]:
+        return {"ok": False, "log": result["log"]}
+    provider = result["provider"]
+    live = OpenAICompatLLM(api_key=result["key"], base_url=provider.base_url, model=result["model"], provider=provider)
+    llm = FallbackLLM(live, MockLLM()) if config.FALLBACK == "mock" else live
+    saved = False
+    if settings.remember:
+        keycheck.write_env(
+            {
+                "HIRED_LLM": "api",
+                "HIRED_API_KEY": result["key"],
+                "HIRED_API_BASE_URL": provider.base_url,
+                "HIRED_API_MODEL": result["model"],
+            },
+            config.ROOT / ".env",
+        )
+        saved = True
+    return {"ok": True, "provider": provider.name, "model": result["model"], "saved": saved, "log": result["log"]}
+
+
+@app.post("/api/settings/mock")
+async def use_mock(request: Request) -> dict:
+    """Átváltás mock módra (pl. ha a bemutató alatt elfogy a kulcs kerete). A .env nem változik."""
+    global llm
+    _own_page_only(request)
+    llm = MockLLM()
+    return {"ok": True}
 
 
 @app.get("/api/demo/cvs")
@@ -163,13 +233,22 @@ async def parse_cv(file: CvFile) -> dict:
             # converted: átalakítottuk (a felület ezt jelzi, mert érdemes átnézni).
             return {"text": extract_text(file.filename, data), "converted": name.endswith(".docx"), "method": "rules"}
         lines = pdf_lines(data)
+        rules = lines_to_markdown(lines).strip()
     except (binascii.Error, CvParseError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    rules = lines_to_markdown(lines).strip()
+    except Exception as exc:  # egy furcsa fájl se legyen 500-as szerverhiba
+        raise HTTPException(status_code=422, detail="Ezt a fájlt nem sikerült beolvasni.") from exc
     if llm.mode == "mock":
         return {"text": rules, "converted": True, "method": "rules"}
     # A modell rendezi a szerkezetet; ha bármit hozzátett vagy kihagyott, a szabályalapú eredmény marad.
-    markdown, problem = await cv_formatter.format_cv(llm, lines)
+    # Legfeljebb CV_FORMAT_TIMEOUT másodpercig várunk rá (közös kulcsnál a rate limit miatt percekig
+    # is tarthatna), utána a már kész szabályalapú változat megy.
+    try:
+        markdown, problem = await asyncio.wait_for(cv_formatter.format_cv(llm, lines), timeout=CV_FORMAT_TIMEOUT)
+    except asyncio.TimeoutError:
+        markdown, problem = None, "A modell nem válaszolt időben – szabályalapú átalakítás."
+    except Exception as exc:
+        markdown, problem = None, f"A modell nem tudta átrendezni ({exc or type(exc).__name__}) – szabályalapú átalakítás."
     if markdown is None:
         return {"text": rules, "converted": True, "method": "rules", "note": problem}
     return {"text": markdown.strip(), "converted": True, "method": "ai"}
@@ -203,7 +282,7 @@ async def discover_web(request: DiscoverWebRequest) -> dict:
     else:
         raise HTTPException(status_code=422, detail="Adj meg egy webcímet vagy egy keresőszót.")
     try:
-        check_url(start_url)
+        await asyncio.to_thread(check_url, start_url)  # a DNS-feloldás ne fogja meg a szervert
     except BrowserError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     run = _register(orchestrator.Run())
@@ -229,6 +308,8 @@ async def fetch_posting(request: PostingFetchRequest) -> dict:
         page = await browser_scout.read_posting(llm, browser, request.url)
     except (BrowserError, LLMError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # pl. Playwright-hiba: ne 500-as szerverhiba legyen
+        raise HTTPException(status_code=422, detail="Ezt az oldalt nem sikerült beolvasni – másold be a hirdetést kézzel.") from exc
     if not page.posting_markdown.strip():
         raise HTTPException(status_code=422, detail="Az oldalon nem találtam hirdetésszöveget.")
     return {

@@ -31,6 +31,19 @@ OMNIROUTE_TIMEOUT = float(os.getenv("OMNIROUTE_TIMEOUT", "180"))
 OMNIROUTE_STALL_TIMEOUT = float(os.getenv("OMNIROUTE_STALL_TIMEOUT", "45"))
 OMNIROUTE_MAX_TOKENS = int(os.getenv("OMNIROUTE_MAX_TOKENS", "8000"))
 
+# Univerzális API-kulcs (pl. a tanártól): bármely OpenAI-kompatibilis szolgáltató vagy gateway.
+# A cím és a modell elhagyható: a cím a kulcs elejéből, a modell a szolgáltató listájából jön
+# (lásd providers.py). Beállítani és kipróbálni: kulcs_beallitas.bat / python -m hired.keycheck
+API_KEY = os.getenv("HIRED_API_KEY", "").strip()
+API_BASE_URL = os.getenv("HIRED_API_BASE_URL", "").strip().rstrip("/")
+API_MODEL = os.getenv("HIRED_API_MODEL", "").strip()
+# Ennyi másodpercet várunk az első válaszdarabra (gondolkodó modellek sokáig hallgatnak előtte).
+API_FIRST_TOKEN_TIMEOUT = float(os.getenv("HIRED_API_FIRST_TOKEN_TIMEOUT", "150"))
+# Demóbiztosíték, alapból BEKAPCSOLVA: ha egy éles hívás végleg elbukik (elfogyott ingyenes keret,
+# megszűnt modell, nincs hálózat), az adott ügynök szabályalapúan fut tovább, és a felület ezt jelzi.
+# Kikapcsolás: HIRED_FALLBACK=off (ekkor egy ilyen hiba leállítja a futást).
+FALLBACK = "off" if os.getenv("HIRED_FALLBACK", "").strip().lower() in ("off", "ki", "none", "0", "false") else "mock"
+
 # A HIRED csak ezeken a host-neveken válaszol (DNS-rebinding ellen). Vesszővel elválasztva.
 ALLOWED_HOSTS = [
     host.strip()
@@ -50,15 +63,17 @@ BROWSER_CHANNEL = os.getenv("HIRED_BROWSER_CHANNEL", "").strip()
 
 
 def llm_mode() -> str:
-    """'omniroute', 'claude' vagy 'mock'.
+    """'api', 'omniroute', 'claude' vagy 'mock'.
 
-    HIRED_LLM=omniroute|claude|mock felülírja. Alapból: ha meg van adva az OmniRoute
-    címe, azon keresztül megy; különben ha van Anthropic-hitelesítő, közvetlenül a
-    Claude API-n; ha egyik sincs, a mock ügynökök futnak.
+    HIRED_LLM=api|omniroute|claude|mock felülírja. Alapból: ha van univerzális kulcs
+    (HIRED_API_KEY), azzal megy; különben ha meg van adva az OmniRoute címe, azon keresztül;
+    különben ha van Anthropic-hitelesítő, közvetlenül a Claude API-n; ha egyik sincs, mock.
     """
     forced = os.getenv("HIRED_LLM", "auto").strip().lower()
-    if forced in ("omniroute", "claude", "mock"):
+    if forced in ("api", "omniroute", "claude", "mock"):
         return forced
+    if API_KEY:
+        return "api"
     if OMNIROUTE_BASE_URL:
         return "omniroute"
     has_credentials = bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN"))
