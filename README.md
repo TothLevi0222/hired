@@ -36,7 +36,7 @@ uv run python -m pytest
 
 A `.env` fájl (benne a kulcsokkal) **nem kerül fel a GitHubra**, ezért egy friss letöltés kulcs nélkül, **mock módban** indul: minden működik, csak szabályalapú ügynökökkel. Éles (AI) módhoz mindenkinek saját beállítás kell:
 
-1. **Alap:** [uv](https://docs.astral.sh/uv/) és Python 3.11+ (Windowson ajánlott a python.org-ról telepített, aláírt Python, mert az uv saját Pythonját az intelligens alkalmazásvezérlés letilthatja; ha nincs telepített Python, a `start_hired.bat` az uv sajátját tölti le). Utána `uv sync`.
+1. **Alap:** [uv](https://docs.astral.sh/uv/) és Python 3.11+ (Windowson ajánlott a python.org-ról telepített, aláírt Python, mert az uv saját Pythonját az intelligens alkalmazásvezérlés letilthatja; ha nincs telepített Python, vagy csak a Microsoft Store-os van, a `start_hired.bat` az uv sajátját tölti le; egy már meglévő `.venv`-hez nem nyúl). Utána `uv sync`.
 2. **Éles mód – a két lehetőség közül egy:**
    - **OmniRoute (ingyenes szolgáltatókkal is működik):** `npm install -g omniroute`, majd `omniroute serve`, a megnyíló felületen (<http://localhost:20128>) a szolgáltatók bekötése és egy API-kulcs létrehozása. A `.env`-be (minta: `.env.example`): `OMNIROUTE_BASE_URL=http://localhost:20128/v1`, `OMNIROUTE_API_KEY=…`, `OMNIROUTE_MODEL=auto/claude-sonnet`.
    - **Közvetlenül Claude:** `ANTHROPIC_API_KEY=…` a `.env`-be – ehhez nem kell OmniRoute.

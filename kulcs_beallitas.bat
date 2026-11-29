@@ -19,10 +19,25 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem Telepitett Python, ha van megfelelo; kulonben az uv sajatja (lasd start_hired.bat).
+rem Python valasztasa:
+rem - Ha mar van mukodo .venv, nem nyulunk hozza (korabban az indito torolte a csapattars
+rem   "uv sync"-kel letrehozott .venv-jet, mert az nem a gepre telepitett Pythonnal keszult).
+rem - Uj .venv-hez a gepre telepitett, alairt Pythont hasznaljuk, mert a Windows intelligens
+rem   alkalmazasvezerlese letilthatja az uv sajatjat. Kivetel a Microsoft Store-os Python
+rem   (WindowsApps): azt nem lehet a .venv-be masolni (os error 6000), ezert ott, es ha nincs
+rem   telepitett Python, az uv sajat Pythonja jon.
+set UV_LINK_MODE=copy
+if exist ".venv\Scripts\python.exe" goto python_done
+set "SYSPY="
 set UV_PYTHON_PREFERENCE=only-system
-uv python find --system >nul 2>nul
-if errorlevel 1 set UV_PYTHON_PREFERENCE=managed
+for /f "delims=" %%p in ('uv python find --system 2^>nul') do set "SYSPY=%%p"
+if not defined SYSPY goto python_managed
+echo "%SYSPY%" | findstr /i "WindowsApps" >nul
+if errorlevel 1 goto python_done
+:python_managed
+echo Nincs hasznalhato, telepitett Python - az uv sajat Pythonjat hasznalom.
+set UV_PYTHON_PREFERENCE=managed
+:python_done
 
 uv run python -m hired.keycheck %*
 echo.
