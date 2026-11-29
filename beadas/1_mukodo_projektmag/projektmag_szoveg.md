@@ -1,7 +1,5 @@
 # HIRED – működő projektmag
 
-*(Ez a szöveg a beadási mezőbe másolható.)*
-
 ## 1. Pull request
 
 A csapat pull requestje a project-noemi/agents repóban: **[PR-hivatkozás]**
