@@ -302,7 +302,16 @@ async def _verify(
             draft.cv_markdown = _drop_lines(draft.cv_markdown, leftover)
             draft.cover_letter_markdown = _drop_lines(draft.cover_letter_markdown, leftover)
     verdict.unsupported.extend(_code_guard(draft, cv_text, projects, analysis, table, posting))
+    _tidy_blank_lines(draft)
     return verdict
+
+
+def _tidy_blank_lines(draft: Draft) -> None:
+    """A törlések után legfeljebb egy üres sor maradjon egymás után (valós eset, demó-főpróba:
+    a levélben négy üres sor maradt a megszólítás után)."""
+    for attr in ("cv_markdown", "cover_letter_markdown"):
+        text = re.sub(r"\n[ \t]*(?:\n[ \t]*){2,}", "\n\n", getattr(draft, attr))
+        setattr(draft, attr, text)
 
 
 def _code_guard(draft: Draft, cv_text: str, projects: str, analysis, table, posting: str = "") -> list[Claim]:
@@ -530,6 +539,7 @@ async def apply(
         unsupported, skipped = final.unsupported, False
     except asyncio.TimeoutError:
         unsupported, skipped = _code_guard(draft, cv_text, evidence, analysis, table, posting_text), True
+        _tidy_blank_lines(draft)
     if skipped:
         detail = (
             f"Záró ellenőrzés: a modell {config.FINAL_CHECK_TIMEOUT:.0f} mp alatt nem válaszolt – "

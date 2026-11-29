@@ -440,6 +440,14 @@ def test_fact_check_replacements_edit_only_the_flagged_parts():
         "Dear Team,\n\nI would welcome the opportunity to grow.\n\nThank you.\n"
     )
 
+    # A törlések után legfeljebb egy üres sor marad egymás után (főpróba: négy maradt).
+    from hired.models import Draft
+    from hired.orchestrator import _tidy_blank_lines
+
+    draft = Draft(cv_markdown="# CV\n\n\n\n- Python\n", cover_letter_markdown="Dear Team,\n\n \n\n\nThank you.\n", change_notes="")
+    _tidy_blank_lines(draft)
+    assert draft.cv_markdown == "# CV\n\n- Python\n" and draft.cover_letter_markdown == "Dear Team,\n\nThank you.\n"
+
 
 # --- kitalált elérhetőség (a review találta) ---------------------------------
 
