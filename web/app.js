@@ -30,6 +30,8 @@ const state = {
   runId: null,      // a futó futás azonosítója (a megszakításhoz)
   runKind: null,    // "search" (állásfelderítés) vagy "apply" (jelentkezési anyag)
   log: { pages: 0, found: 0, skipped: 0 },  // a böngészési napló összesítője
+  autoKeyword: "",  // az önéletrajzból kitöltött keresőszó (a kézzel beírtat nem írjuk felül)
+  keywordRequest: 0,
   maxRounds: 3,     // a szerver beállítása; e fölött a kör „javító kör”
 };
 
@@ -597,6 +599,7 @@ const HANDLERS = {
   result: showResult,
   keyword: (e) => {
     $("web-keyword").value = e.keyword;
+    state.autoKeyword = e.keyword;
     $("keyword-note").textContent = `Keresőszó az önéletrajzod alapján: „${e.keyword}”${e.reason ? ` – ${e.reason}` : ""} Átírhatod, és kereshetsz újra.`;
   },
   error: (e) => {
@@ -801,6 +804,32 @@ function setupMailboxDialog(configured) {
   });
 }
 
+// --- keresőszó az önéletrajzból ---------------------------------------------
+
+// Az önéletrajz betöltésekor (feltöltés, beillesztés, átírás) a keresőmezőbe a szakmához illő
+// keresőszó kerül (pl. villamosmérnök → „villamosmérnök”). Ha a felhasználó maga írt be
+// keresőszót, azt nem írjuk felül.
+async function suggestKeyword() {
+  const input = $("web-keyword");
+  const own = input.value.trim() && input.value.trim() !== state.autoKeyword;
+  const cv = $("cv-text").value.trim();
+  if (own || !cv) return;
+  const request = ++state.keywordRequest;
+  input.placeholder = "Keresőszó kiválasztása az önéletrajzból…";
+  try {
+    const result = await api("/api/cv/keyword", { cv_text: cv });
+    const stillAuto = !input.value.trim() || input.value.trim() === state.autoKeyword;
+    if (request !== state.keywordRequest || !stillAuto || !result.keyword) return;
+    input.value = result.keyword;
+    state.autoKeyword = result.keyword;
+    $("keyword-note").textContent = `Keresőszó az önéletrajzod alapján: „${result.keyword}” – átírhatod, ha mást keresnél.`;
+  } catch {
+    // nem baj: üres keresőszónál a keresés maga is választ egyet
+  } finally {
+    if (request === state.keywordRequest) input.placeholder = "Keresőszó – üresen az önéletrajzod alapján keres";
+  }
+}
+
 // --- indulás --------------------------------------------------------------
 
 async function init() {
@@ -837,6 +866,11 @@ async function init() {
     document.querySelectorAll(".job.selected").forEach((node) => node.classList.remove("selected"));
   };
   $("posting-text").addEventListener("input", forgetJob);
+  // Beillesztett vagy átírt önéletrajz: amikor a mező elveszti a fókuszt („change”).
+  $("cv-text").addEventListener("change", () => {
+    if (demoSelect.value) clearDemo();
+    suggestKeyword();
+  });
 
   demoSelect.addEventListener("change", () => {
     const cv = demoCvs.get(demoSelect.value);
@@ -845,6 +879,9 @@ async function init() {
     $("cv-text").value = cv.text;
     $("cv-note").textContent = "";
     $("web-keyword").value = cv.keyword;
+    state.autoKeyword = cv.keyword;
+    state.keywordRequest += 1;  // egy folyamatban lévő javaslat ne írja felül
+    $("keyword-note").textContent = "";
     demoSelect.classList.add("selected");
   });
   const clearDemo = () => { demoSelect.value = ""; demoSelect.classList.remove("selected"); };
@@ -897,6 +934,7 @@ async function init() {
         : `„${file.name}” betöltve.`) + (parsed.note ? ` (${parsed.note})` : "");
       clearDemo();
       forgetJob();
+      suggestKeyword();
     } catch (error) {
       $("cv-note").textContent = "";
       $("form-error").textContent = error.message;

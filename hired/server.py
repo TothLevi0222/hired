@@ -309,6 +309,28 @@ async def parse_cv(file: CvFile) -> dict:
     return {"text": markdown.strip(), "converted": True, "method": "ai"}
 
 
+class KeywordRequest(BaseModel):
+    cv_text: str = Field(max_length=MAX_TEXT)
+
+
+# A keresőszó-javaslatra legfeljebb ennyit várunk; utána (vagy hibánál) a szabályalapú javaslat jön.
+KEYWORD_TIMEOUT = 20.0
+
+
+@app.post("/api/cv/keyword")
+async def cv_keyword(request: KeywordRequest) -> dict:
+    """Keresőszó az önéletrajzból (pl. villamosmérnök → „villamosmérnök”): a felület az önéletrajz
+    betöltésekor ezzel tölti ki a keresőmezőt, hogy ne kelljen kézzel beírni."""
+    cv_text = orchestrator.strip_hidden(_require(request.cv_text, "önéletrajz"))
+    try:
+        suggestion = await asyncio.wait_for(browser_scout.suggest_keyword(llm, cv_text), timeout=KEYWORD_TIMEOUT)
+    except Exception:  # időtúllépés, modellhiba: a szabályalapú javaslat is jobb a semminél
+        suggestion = None
+    if suggestion is None or not suggestion.keyword:
+        suggestion = await browser_scout.suggest_keyword(MockLLM(), cv_text)
+    return {"keyword": suggestion.keyword, "reason": suggestion.reason}
+
+
 @app.get("/api/postings/{job_id}")
 def get_posting(job_id: str) -> dict:
     text = saved_posting(job_id)

@@ -237,6 +237,13 @@ def test_api_discover_web_without_keyword_uses_cv(client):
     assert any("bacs-kiskun" in event.get("url", "") for event in events) or events[-1]["type"] == "error"
 
 
+def test_api_cv_keyword_suggestion(client):
+    cv = "# Nagy Ádám\n\nVillamosmérnök · Miskolc · nagy@example.com\n"
+    response = client.post("/api/cv/keyword", json={"cv_text": cv})
+    assert response.status_code == 200 and response.json()["keyword"] == "villamosmérnök"
+    assert client.post("/api/cv/keyword", json={"cv_text": " "}).status_code == 422
+
+
 def test_api_discover_web_without_keyword_needs_usable_cv(client):
     response = client.post("/api/discover/web", json={"cv_text": "x"})
     with client.stream("GET", f"/api/runs/{response.json()['run_id']}/events") as stream:
