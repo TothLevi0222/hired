@@ -393,11 +393,24 @@ def _delta(text: str, finish=None) -> dict:
     return {"model": "m", "choices": [{"index": 0, "delta": {"content": text}, "finish_reason": finish}]}
 
 
-def test_omniroute_assembles_streamed_reply():
+def test_omniroute_assembles_streamed_reply(monkeypatch):
     body = json.dumps(ANALYSIS)
     llm = _omniroute(lambda request: _sse(KEEPALIVE, _delta(body[:20]), _delta(body[20:], "stop")))
     result = asyncio.run(llm.structured(agent="analyzer", system="s", inputs={}, schema=JobAnalysis))
     assert result.company == "ACME"
+    # A ténylegesen válaszoló modell hívásonként egyszer számít; az életjel nem modell.
+    assert llm.served_models == {"m": 1}
+
+    # Valós eset: az OmniRoute az auto/claude-sonnet kérésre csendben a qwen/qwen3.8-27b-vel
+    # válaszolt (a Claude-útvonal nem működött). A felület ezt jelzi; ugyanabból a családból
+    # válaszoló modell vagy egy általános kombó (auto/best-chat) nem figyelmeztetés.
+    monkeypatch.setattr(server, "llm", llm)
+    llm.model, llm.served_models = "auto/claude-sonnet", {"qwen/qwen3.8-27b": 3}
+    assert server.served_info()["served_other"] == ["qwen/qwen3.8-27b"]
+    llm.served_models = {"anthropic/claude-sonnet-4-6": 2}
+    assert server.served_info()["served_other"] == []
+    llm.model, llm.served_models = "auto/best-chat", {"qwen/qwen3.8-27b": 1}
+    assert server.served_info()["served_other"] == []
 
 
 def test_omniroute_retries_stalled_provider_quickly(monkeypatch):
@@ -592,3 +605,4 @@ def test_prefetch_is_discarded_when_model_stops():
     browser = FakeBrowser(PAGED)
     leads = asyncio.run(browser_scout.find_leads(llm, browser, f"{BASE}/allasok/1,0,0,python", max_pages=3))
     assert [lead.title for lead in leads] == ["Állás 1A", "Állás 1B"]  # a 2. oldal előretöltése nem kerül be
+

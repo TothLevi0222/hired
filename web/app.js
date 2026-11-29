@@ -688,13 +688,10 @@ function listen(runId, buttons) {
 
 // Demóbiztosíték (HIRED_FALLBACK=mock): ha egy ügynöknél az éles hívás elbukott és a mock
 // futott helyette, azt a módjelzőn jelezzük – a bemutatón ne tűnjön AI-nak, ami nem az.
+// Minden futás után frissül: mock tartalék és a ténylegesen válaszoló modell (showMode).
 async function showFallbacks() {
   const config = await api("/api/config").catch(() => null);
-  if (!config || !config.fallbacks) return;
-  const badge = $("mode");
-  badge.textContent = badge.textContent.replace(/ · mock tartalék: \d+×$/, "") + ` · mock tartalék: ${config.fallbacks}×`;
-  badge.title += `\nUtolsó éles hiba: ${config.last_error}`;
-  badge.classList.add("mock");
+  if (config) showMode(config);
 }
 
 // --- módjelző és saját API-kulcs --------------------------------------------
@@ -707,6 +704,20 @@ function showMode(config) {
   badge.title = `Ügynökök: ${config.mode} · böngésző: ${config.browser}`
     + (config.fallback ? " · hibánál mock tartalék" : "");
   badge.classList.toggle("mock", config.mode === "mock");
+  // Demóbiztosíték: hányszor futott mock tartalék egy sikertelen éles hívás helyett.
+  if (config.fallbacks) {
+    badge.textContent += ` · mock tartalék: ${config.fallbacks}×`;
+    badge.title += `\nUtolsó éles hiba: ${config.last_error}`;
+    badge.classList.add("mock");
+  }
+  // A gateway csendben más modellcsaládra válthat (valós eset: auto/claude-sonnet → qwen): a demón
+  // ne higgyük Claude-nak, ami nem az.
+  const served = Object.entries(config.served || {}).map(([name, count]) => `${name}: ${count}×`);
+  if (served.length) badge.title += `\nTénylegesen válaszolt: ${served.join(", ")}`;
+  if ((config.served_other || []).length) {
+    badge.textContent += ` · ténylegesen: ${config.served_other.join(", ")}`;
+    badge.classList.add("mock");
+  }
   // Adatvédelem: élő módban az önéletrajz (és a hirdetés, a levél) a modellszolgáltatóhoz kerül.
   $("privacy-note").textContent = config.mode === "mock"
     ? "Adatvédelem: mock módban az önéletrajzod nem hagyja el ezt a gépet."

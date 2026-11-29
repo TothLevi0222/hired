@@ -262,6 +262,16 @@ class OpenAICompatLLM:
     label = "API"
     key_env = "HIRED_API_KEY"
 
+    def _note_served(self, name: str | None) -> None:
+        """Melyik modell válaszolt ténylegesen. Egy gateway (pl. OmniRoute) a kért modell helyett
+        csendben másikat is adhat (valós eset: auto/claude-sonnet → qwen/qwen3.8-27b, mert a Claude-
+        útvonal nem működött) – a felület ezt mutatja, hogy a demón ne higgyük Claude-nak."""
+        if not name or name == "keepalive":
+            return
+        served = self.__dict__.setdefault("served_models", {})
+        served[name] = served.get(name, 0) + 1
+        self.last_served = name
+
     def __init__(
         self,
         *,
@@ -578,13 +588,16 @@ class OpenAICompatLLM:
                 if response.status_code >= 400:
                     return response.status_code, response.text, None
                 try:  # a gateway streamelés helyett egyben válaszolt
-                    choice = response.json()["choices"][0]
+                    data = response.json()
+                    choice = data["choices"][0]
                 except (ValueError, KeyError, IndexError, TypeError) as exc:
                     raise LLMError(f"A szolgáltató ({self.label}) érthetetlen választ adott.") from exc
+                self._note_served(data.get("model") if isinstance(data, dict) else None)
                 return 200, _message_text((choice.get("message") or {}).get("content")), choice.get("finish_reason")
 
             parts: list[str] = []
             finish: str | None = None
+            served: str | None = None
             lines = response.aiter_lines()
             while True:
                 try:
@@ -606,6 +619,7 @@ class OpenAICompatLLM:
                     return 502, json.dumps(chunk["error"], ensure_ascii=False), None
                 if chunk.get("model") == "keepalive":
                     continue  # életjel, nem haladás
+                served = served or chunk.get("model")
                 last_progress = loop.time()
                 progressed = True
                 for choice in chunk.get("choices") or []:
@@ -613,6 +627,7 @@ class OpenAICompatLLM:
                     if isinstance(delta.get("content"), str):
                         parts.append(delta["content"])
                     finish = choice.get("finish_reason") or finish
+            self._note_served(served)
             return 200, "".join(parts), finish
         finally:
             await response.aclose()

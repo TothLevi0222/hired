@@ -9,6 +9,7 @@ import asyncio
 import base64
 import binascii
 import json
+import re
 from contextlib import asynccontextmanager
 
 from urllib.parse import urlparse
@@ -139,9 +140,32 @@ def _require(text: str, what: str) -> str:
     return text.strip()
 
 
+def _model_family(name: str) -> str:
+    """A modellcsalád szava („auto/claude-sonnet” → „claude”, „gpt-4o” → „gpt”)."""
+    last = name.rsplit("/", 1)[-1].lower()
+    family = re.split(r"[-_:.\d]", last, maxsplit=1)[0]
+    # Az OmniRoute általános kombói („auto/best-chat”, „auto/fast”) nem egy családot kérnek.
+    return "" if family in _GENERIC_COMBOS else family
+
+
+_GENERIC_COMBOS = {
+    "auto", "best", "pro", "fast", "cheap", "chat", "coding", "reasoning", "smart", "free", "thrifty",
+    "subscription", "offline", "vision", "multimodal", "chaos",
+}
+
+
+def served_info() -> dict:
+    """Mely modellek válaszoltak ténylegesen, és ezek közül melyik más családból való, mint a kért."""
+    served: dict[str, int] = dict(getattr(llm, "served_models", {}) or {})
+    family = _model_family(getattr(llm, "model", "") or "")
+    other = [name for name in served if family and family not in name.lower()] if llm.mode != "mock" else []
+    return {"served": served, "served_other": other}
+
+
 @app.get("/api/config")
 def get_config() -> dict:
     return {
+        **served_info(),
         "mode": llm.mode,
         "model": llm.model,
         "provider": getattr(llm, "label", ""),
