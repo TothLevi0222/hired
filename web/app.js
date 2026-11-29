@@ -219,6 +219,22 @@ function setAgent(id, status, detail, timeText) {
   }
 }
 
+// Futás közben a dolgozó ügynök dobozán másodpercre pontosan látszik, mióta dolgozik, és ha
+// sokáig vár a modellre, a lebegő sáv ki is írja – ne tűnjön úgy, mintha beragadt volna.
+const SLOW_AFTER_MS = 45000;
+setInterval(() => {
+  for (const box of document.querySelectorAll(".agent.running")) {
+    const started = state.started[box.id.replace("agent-", "")];
+    if (!started) continue;
+    const elapsed = performance.now() - started;
+    box.querySelector(".time").textContent = `${Math.floor(elapsed / 1000)} mp…`;
+    const text = $("ticker-text");
+    if (elapsed > SLOW_AFTER_MS && state.running && !text.textContent.includes("lassan válaszol")) {
+      text.textContent += " – a modell lassan válaszol, várok rá (megszakíthatod)";
+    }
+  }
+}, 1000);
+
 function resetRunView({ keepRecommendations }) {
   drawPipeline();
   $("run-error").textContent = "";
@@ -578,7 +594,13 @@ const HANDLERS = {
     if (!cards.length) return;
     const round = cards[cards.length - 1].id.replace("round-", "");
     const block = stage(round, "fact_checker");
-    if (!e.unsupported.length) { block.append(el("div", "fc-ok", "Záró ellenőrzés a végleges anyagon: minden állítás igazolható.")); return; }
+    if (e.skipped) {
+      block.append(el("div", "restore", "Záró ellenőrzés kihagyva: a modell nem válaszolt időben. A körben már ellenőrzött változat maradt."));
+    }
+    if (!e.unsupported.length) {
+      if (!e.skipped) block.append(el("div", "fc-ok", "Záró ellenőrzés a végleges anyagon: minden állítás igazolható."));
+      return;
+    }
     for (const claim of e.unsupported) {
       const removed = el("div", "removed");
       removed.append(el("span", "", "Záró ellenőrzés – törölve: "), el("del", "", claim.text), el("span", "why", claim.reason));

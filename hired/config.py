@@ -16,6 +16,10 @@ WEB_DIR = ROOT / "web"
 MODEL = os.getenv("HIRED_MODEL", "claude-opus-5-5")
 MAX_ROUNDS = int(os.getenv("HIRED_MAX_ROUNDS", "3"))
 TARGET_SCORE = int(os.getenv("HIRED_TARGET_SCORE", "8"))
+# A záró tényellenőrzésre legfeljebb ennyit várunk (mp). Az anyagot a körben már ellenőriztük:
+# ha a modell (pl. egy beragadt OmniRoute-szolgáltató) nem válaszol, a kódszintű őr még lefut,
+# és a körben ellenőrzött változat marad – a futás nem áll percekig a végén.
+FINAL_CHECK_TIMEOUT = float(os.getenv("HIRED_FINAL_CHECK_TIMEOUT", "120"))
 TOP_N = int(os.getenv("HIRED_TOP_N", "5"))
 # A mock ügynökök mesterséges késleltetése, hogy a felületen látszódjon a folyamat.
 MOCK_DELAY = float(os.getenv("HIRED_MOCK_DELAY", "0.8"))

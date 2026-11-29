@@ -145,3 +145,34 @@ def test_error_is_reported_as_event():
     events = _run(lambda run: orchestrator.apply(run, Broken(), cv_text="x", projects="", posting_text="y"))
     assert events[-1]["type"] == "error"
     assert "bumm" in events[-1]["message"]
+
+
+def test_final_check_times_out_instead_of_hanging(monkeypatch):
+    """Ha a záró tényellenőrzésnél a modell nem válaszol (pl. beragadt OmniRoute-szolgáltató),
+    a futás nem áll a végén: a kódszintű őr lefut, és a körben ellenőrzött változat marad."""
+    monkeypatch.setattr(config, "FINAL_CHECK_TIMEOUT", 0.2)
+    monkeypatch.setattr(config, "TARGET_SCORE", 0)  # az 1. kör után már jön a záró ellenőrzés
+
+    class StallsAtTheEnd:
+        mode, model = "test", "test"
+
+        def __init__(self):
+            self.mock = MockLLM()
+            self.critic_done = False
+
+        async def structured(self, *, agent, system, inputs, schema, effort="medium"):
+            # A záró ellenőrzés az egyetlen tényellenőrzés, ami közvetlenül a kritikus után jön
+            # (egy új kör az íróval kezdődik).
+            if agent in ("critic", "writer"):
+                self.critic_done = agent == "critic"
+            elif agent == "fact_checker" and self.critic_done:
+                await asyncio.sleep(30)  # a modell „nem válaszol”
+            return await self.mock.structured(agent=agent, system=system, inputs=inputs, schema=schema, effort=effort)
+
+    events = _run(lambda run: orchestrator.apply(
+        run, StallsAtTheEnd(), cv_text=_cv("cv_palyakezdo.md"), projects="",
+        posting_text=saved_posting("4000000001"),
+    ))
+    assert events[-1]["type"] == "run_done"
+    assert _one(events, "final_check")["skipped"] is True
+    assert _one(events, "result")["cv_markdown"].strip()

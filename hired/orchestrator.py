@@ -259,15 +259,20 @@ async def _verify(llm: LLM, draft: Draft, cv_text: str, projects: str, analysis,
         if leftover:
             draft.cv_markdown = _drop_lines(draft.cv_markdown, leftover)
             draft.cover_letter_markdown = _drop_lines(draft.cover_letter_markdown, leftover)
-    # Kódszintű őr: ami egy hiányzó követelményt „lefedne”, akkor is kimegy, ha a modell átsiklott rajta.
+    verdict.unsupported.extend(_code_guard(draft, cv_text, projects, analysis, table))
+    return verdict
+
+
+def _code_guard(draft: Draft, cv_text: str, projects: str, analysis, table) -> list[Claim]:
+    """Kódszintű őr: ami egy hiányzó követelményt „lefedne”, akkor is kimegy, ha a modell átsiklott
+    rajta (vagy nem is válaszolt). Visszaadja a törölt állításokat."""
     leaks = fact_checker.missing_requirement_claims(draft, analysis, table, cv_text, projects)
     if leaks:
         draft.cv_markdown = _drop_lines(draft.cv_markdown, [c.text for c in leaks if c.where == "cv"])
         draft.cover_letter_markdown = _drop_lines(
             draft.cover_letter_markdown, [c.text for c in leaks if c.where == "level"]
         )
-        verdict.unsupported.extend(leaks)
-    return verdict
+    return leaks
 
 
 def _still_present(claim: str, draft: Draft) -> bool:
@@ -463,14 +468,27 @@ async def apply(
     # Záró ellenőrzés a végleges anyagon: egy független, második átnézés, mert az író az utolsó
     # körben átfogalmazva is visszacsempészhet egy korábban törölt állítást.
     await run.emit("agent_start", agent="fact_checker", detail="Záró ellenőrzés a végleges anyagon")
-    final = await _verify(llm, draft, cv_text, evidence, analysis, table)
+    try:
+        # A _verify a modell válasza ELŐTT nem módosítja a tervezetet, így a megszakítás biztonságos.
+        final = await asyncio.wait_for(
+            _verify(llm, draft, cv_text, evidence, analysis, table), timeout=config.FINAL_CHECK_TIMEOUT
+        )
+        unsupported, skipped = final.unsupported, False
+    except asyncio.TimeoutError:
+        unsupported, skipped = _code_guard(draft, cv_text, evidence, analysis, table), True
+    if skipped:
+        detail = (
+            f"Záró ellenőrzés: a modell {config.FINAL_CHECK_TIMEOUT:.0f} mp alatt nem válaszolt – "
+            "a körben már ellenőrzött változat maradt"
+        )
+    elif unsupported:
+        detail = f"Záró ellenőrzés: {len(unsupported)} állítás törölve"
+    else:
+        detail = "Záró ellenőrzés: minden állítás igazolható"
+    await run.emit("agent_done", agent="fact_checker", detail=detail)
     await run.emit(
-        "agent_done",
-        agent="fact_checker",
-        detail=f"Záró ellenőrzés: {len(final.unsupported)} állítás törölve" if final.unsupported
-        else "Záró ellenőrzés: minden állítás igazolható",
+        "final_check", unsupported=[claim.model_dump() for claim in unsupported], skipped=skipped
     )
-    await run.emit("final_check", unsupported=[claim.model_dump() for claim in final.unsupported])
 
     # Garancia: ami kapcsolódó eredeti elem a modell minden próbálkozása után is hiányzik, azt a kód
     # szó szerint visszaírja az eredeti helyére (tétel vagy szakasz végére). Ezek az eredetiből
