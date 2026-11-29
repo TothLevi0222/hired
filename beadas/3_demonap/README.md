@@ -86,6 +86,15 @@ Az audit során javított hibák (részletesen az audit dokumentum 7. pontjában
 - **Promptinjekció:** minden ügynök rendszerpromptja tartalmazza, hogy a bemenet adat, nem utasítás.
 - **A tényellenőr túl hosszú válasza:** már csak a cseréket küldi vissza, a cserét a kód végzi.
 
+**A csapattársak tesztjei és két AI-review után (nov. 29–30.):**
+
+- **Indítás:** a `start_hired.bat` a meglévő `.venv`-hez nem nyúl, és a Microsoft Store-os Python helyett az uv saját Pythonját használja (egy csapattárs gépén emiatt nem indult); a port-ellenőrzés hibája miatt sem lép ki tévesen; első indításkor asztali **HIRED** ikont készít.
+- **Keresés:** külön fül a webes keresésnek és a LinkedIn-értesítőknek; a futó keresés és jelentkezési futás **megszakítható**; a keresőszó az önéletrajzból magától kitöltődik, és ha nem írsz be sajátot, két rokon keresőszóval is keres (keresőszavanként kevesebb oldallal, így nem lassabb).
+- **Helyszín:** a Profession.hu csak megyére szűr, ezért településnél a település megyéjére keres, a helyi hirdetéseket előre veszi, a más helyszínű, de távmunkás hirdetéseket jelöli; elírt településnévnél a megye „Mindegy”. A Profession.hu „nincs találat” oldala (404) nem hiba.
+- **Átláthatóság:** érthető böngészési napló (oldalanként új és kiszűrt hirdetések); a futó ügynökön látszik az eltelt idő; a záró tényellenőrzés legfeljebb 2 percet vár; a módjelző kiírja, ha a gateway csendben más modellcsaládra váltott (valós eset: `auto/claude-sonnet` helyett `qwen`); a felület kiírja, hogy élő módban az önéletrajz a modellszolgáltatóhoz kerül.
+- **Tényellenőrzés:** új kódszintű őr a kitalált elérhetőségekre (valós éles futásban az író kicserélte a telefonszámot és kitalált egy LinkedIn-címet); a levélben a kitalált részlettel az egész mondat kerül ki, így nem marad csonka mondat (a demó-főpróba lelete).
+- **AI-review:** a NoéMI reviewer szabályaival átnézve egy újabb SSRF-rés (a Playwright-ág robots.txt-kérése) és több kisebb hiba javítva, regressziós tesztekkel (audit: H9–H11).
+
 Az audittal egy időben készült fejlesztés:
 
 - **Gyorsabb keresés:** a böngészőügynök a következő találati oldalt előre betölti és elemezteti, amíg a modell az előzőn dolgozik. A pontosság nem változik.
