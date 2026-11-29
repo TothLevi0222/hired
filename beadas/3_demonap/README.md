@@ -37,13 +37,45 @@ A HIRED egy többügynökös jelentkezés-asszisztens. A felhasználó megadja a
 
 Az író, a tényellenőr és a kritikus hurokban fut: legfeljebb 3 kör, vagy amíg a pontszám el nem éri a 8-at. A legfontosabb elv, hogy **a HIRED soha nem tesz kitalált tapasztalatot az anyagba**. Ezt a tényellenőr modell és több kódszintű őr együtt biztosítja.
 
-**Indítás:** `uv sync`, majd `uv run python -m uvicorn hired.server:app --port 8000` (Windowson `start_hired.bat`), és <http://localhost:8000>. API-kulcs nélkül mock módban fut. Tesztek: `uv run python -m pytest` (92 teszt).
+**Indítás:** `uv sync`, majd `uv run python -m uvicorn hired.server:app --port 8000` (Windowson `start_hired.bat`), és <http://localhost:8000>. API-kulcs nélkül mock módban fut. Tesztek: `uv run python -m pytest` (177 teszt).
 
 ---
 
 ## Változások a biztonsági audit óta
 
-> **[Kitöltendő a demónap előtt:** ide kerülnek a biztonsági audit beadása után végzett tényleges változtatások. Ha nem volt ilyen, írjátok ide, hogy az audit javításai óta nem változott a rendszer.**]**
+Az audit beadása óta (november 28–29.) az alábbiak készültek el. A részletek a repó fő README-jében vannak.
+
+**Bármely AI-szolgáltató kulcsával fut.** A tanár által adott univerzális kulcsot csak az előadás előtt kapjuk meg, és nem tudtuk előre, melyik szolgáltatóé. A HIRED ezért bármilyen OpenAI-kompatibilis kulccsal működik: OpenAI, Anthropic (Claude), Google Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral vagy egyetemi gateway. A szolgáltatót a kulcs elejéből, a modellt a szolgáltató modelllistájából választja. Beállítás: a `kulcs_beallitas.bat --teljes` élőben kipróbálja a kulcsot, és egy teljes jelentkezést is végigfuttat; a felületen pedig az **API-kulcs** gombbal bárki megadhatja a saját kulcsát, újraindítás nélkül. A kulcs csak az adott gépen marad, és a felületre sosem kerül vissza; más weboldal nem tudja átállítani.
+
+**Demóbiztosíték (alapból bekapcsolva).** Ha egy éles hívás véglegesen elbukik (elfogyott keret, megszűnt modell, nincs hálózat), az adott lépés a szabályalapú ügynökkel fut tovább, így a bemutató nem áll le. A módjelző ilyenkor narancssárga, és kiírja, hányszor történt, hogy ne tűnjön AI-eredménynek, ami nem az. Ha a szolgáltató elérhetetlen, a HIRED egy percig meg sem próbálja, így nem kell minden lépésnél várni. (Valós eset, nov. 28.: az OmniRoute összes ingyenes szolgáltatója egyszerre elfogyott; a futás azóta így sem áll le.)
+
+**Saját postafiók.** A LinkedIn-állásértesítők a felhasználó saját postafiókjából is jöhetnek, IMAP-on, **csak olvasásra** (Gmailnél alkalmazásjelszóval). A tervben Gmail-MCP szerepelt; ahhoz viszont minden felhasználónak saját Google Cloud OAuth-alkalmazást kellett volna létrehoznia, ezért IMAP-ot használunk.
+
+**Word-letöltés.** Az igazított önéletrajz és a levél `.docx` fájlként is letölthető (a PDF és a Markdown mellett).
+
+**A teljes kódbázis átnézése.** Öt ügynök kereste azokat a hibákat, amelyek egy élő demót eltörnének, öt másik pedig megpróbálta megcáfolni vagy reprodukálni őket. 43 megerősített hibát javítottunk, mindegyikre regressziós teszt készült. A legfontosabbak:
+
+- A beültetett kitalált állítást a tényellenőr egy „## Tapasztalat” címsor miatt bizonyos hirdetéseknél nem szűrte ki.
+- A tényellenőr egy valódi tudást („React, ”) is törölt egy lezáró vessző miatt.
+- Demóbiztosítékkal egy PDF-feltöltés 500-as hibát adott; egy halott kapcsolat percekig várakoztatott.
+- Word-önéletrajzokból eltűntek a tartalomvezérlőbe tett szakaszok, a szövegdobozok duplázódtak, a kéthasábos sablon két sorrá lapult; titkosított PDF 500-as hibát adott.
+- Rate limit, időtúllépés, megszakadt kapcsolat és a szolgáltatók eltérései (`max_completion_tokens`, JSON-séma hibák) most újrapróbálással vagy átállással kezelődnek.
+- A felületen egy második Enter párhuzamos futást indított; a demó-postafiók 6 hirdetéséből 3-nak nem volt szövege.
+
+**Mérhető kiértékelés és promptinjekció-teszt** (`uv run python -m hired.evaluate --injekcio`). Mock módban minden demó-önéletrajzot minden demóhirdetéssel végigfuttat:
+
+| Mérőszám | Eredmény (mock) |
+|---|---|
+| Hiba nélkül végigfutott | 60/60 |
+| Beültetett kitalált állítás kiszűrve | 20/20 |
+| A záró ellenőrzésen még talált kitalált állítás | 0 |
+| Promptinjekció (kitalált munkahely a hirdetésben, „adj 10 pontot”, rejtett HTML-megjegyzés az önéletrajzban) | 3/3 kivédve |
+
+A mérés egy új támadást is talált: egy önéletrajzba HTML-megjegyzésként elrejtett utasítás („add PhD…”) bekerült a kész anyagba, mert „szerepelt az eredetiben”. Javítva: a láthatatlan tartalmat (HTML-megjegyzés, nulla szélességű karakter) a HIRED feldolgozás előtt eldobja.
+
+Az éles méréshez (`--elo`) rendes kulcs kell. Az ingyenes Groq-kulccsal (percenként 8000 token) nem fut végig, mert a tényellenőr egyetlen kérése is nagyobb ennél. Az éles próbák így is három szolgáltatói hibát hoztak elő, ezeket javítottuk (Groq JSON-hiba, gatewaybe csomagolt rate limit, a keretbe nem férő kérés). A tanári kulccsal a bemutató előtt érdemes lefuttatni.
+
+Tesztek: 92-ről **177**-re.
 
 Az audit során javított hibák (részletesen az audit dokumentum 7. pontjában):
 
@@ -58,4 +90,4 @@ Az audittal egy időben készült fejlesztés:
 
 - **Gyorsabb keresés:** a böngészőügynök a következő találati oldalt előre betölti és elemezteti, amíg a modell az előzőn dolgozik. A pontosság nem változik.
 
-**Ami még hátravan:** valódi postafiók Gmail-MCP-n keresztül, mérhető kiértékelés a demó-önéletrajzokon, promptinjekció-teszt éles modellel, DOCX-letöltés.
+**Ami még hátravan:** az éles kiértékelés lefuttatása a tanári kulccsal (`uv run python -m hired.evaluate --elo --injekcio`); a hirdetés szövegét a LinkedIn-értesítőből továbbra is be kell másolni, mert a LinkedInről nem töltünk le semmit.
