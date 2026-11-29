@@ -27,6 +27,9 @@ const state = {
   webSearch: false, // a böngészőügynök keresett-e (a „nincs találat” üzenethez)
   tickerTimer: null,
   running: false,   // fut-e egy futás (egy második Enter/kattintás ne indítson párhuzamosat)
+  runId: null,      // a futó futás azonosítója (a megszakításhoz)
+  runKind: null,    // "search" (állásfelderítés) vagy "apply" (jelentkezési anyag)
+  log: { pages: 0, found: 0, skipped: 0 },  // a böngészési napló összesítője
   maxRounds: 3,     // a szerver beállítása; e fölött a kör „javító kör”
 };
 
@@ -240,10 +243,12 @@ function showRecommendations(event) {
     return;
   }
   list.append(el("p", "hint", `${event.total} hirdetésből a legjobb ${event.jobs.length}:`));
+  $("browser-log-wrap").open = false;  // a lista a lényeg; a napló összecsukva megmarad
   for (const job of event.jobs) {
     const card = el("div", "job");
     const info = el("div");
     const meta = el("div", "meta", [job.company, job.location].filter(Boolean).join(" · "));
+    if (job.location_note) meta.append(meta.textContent ? " · " : "", el("span", "warn", job.location_note));
     if (job.source !== "web" && job.has_saved_text === false) {
       meta.append(meta.textContent ? " · " : "", el("span", "warn", "csak cím – a hirdetés szövegét be kell másolni"));
     }
@@ -254,7 +259,9 @@ function showRecommendations(event) {
       link.rel = "noopener noreferrer";
       meta.append(meta.textContent ? " · " : "", link);
     }
-    info.append(el("div", "title", job.title), meta, el("div", "reason", job.reason));
+    const title = el("div", "title", job.title);
+    if (job.remote) title.append(el("span", "pill remote", "távmunka / home office"));
+    info.append(title, meta, el("div", "reason", job.reason));
     const choose = el("button", "button", "Ezt választom");
     choose.addEventListener("click", () => selectJob(job, card));
     const score = el("div", "score", String(job.score));
@@ -297,17 +304,31 @@ async function selectJob(job, card) {
   }
 }
 
+// A böngészési napló: oldalanként mit nézett meg az ügynök, és mennyi hirdetést talált.
+// (A találati oldalak címe a Profession.hu-n mind ugyanaz, ezért nem azt írjuk ki linkként.)
 function showBrowserStep(event) {
+  const host = (() => { try { return new URL(event.url).hostname.replace(/^www\./, ""); } catch { return ""; } })();
   const item = el("li");
-  const page = el("span", "page");
-  const link = el("a", "", event.title || event.url);
+  const page = el("span", "page", `${host || "oldal"} · ${event.step}. találati oldal`);
+  const link = el("a", "", "↗");
   link.href = safeHref(event.url);
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  link.title = `${event.url} – ${event.note}`;
+  link.title = `Az oldal megnyitása: ${event.url}`;
   page.append(link);
-  item.append(el("span", "step", `${event.step}.`), page, el("span", "found", `+${event.found} hirdetés`));
+  const found = el("span", "found");
+  found.append(el("b", "", `+${event.found} új`));
+  if (event.skipped) found.append(` · ${event.skipped} kiszűrve`);
+  item.append(el("span", "step", `${event.step}.`), page, found);
+  if (event.note) item.append(el("span", "note", event.note));
   $("browser-log").append(item);
+  state.log.pages += 1;
+  state.log.found += event.found;
+  state.log.skipped += event.skipped || 0;
+  const { pages, found: total, skipped } = state.log;
+  $("browser-log-wrap").hidden = false;
+  $("browser-log-summary").textContent =
+    `Böngészési napló: ${pages} oldal, ${total} hirdetés` + (skipped ? `, ${skipped} kiszűrve (szűrők)` : "");
 }
 
 // --- követelmények és illesztés --------------------------------------------
@@ -574,19 +595,55 @@ const HANDLERS = {
   },
   review: showReview,
   result: showResult,
-  error: (e) => { $("run-error").textContent = e.message; },
+  keyword: (e) => {
+    $("web-keyword").value = e.keyword;
+    $("keyword-note").textContent = `Keresőszó az önéletrajzod alapján: „${e.keyword}”${e.reason ? ` – ${e.reason}` : ""} Átírhatod, és kereshetsz újra.`;
+  },
+  error: (e) => {
+    if (state.runKind === "search") $("form-error").textContent = e.message;
+    else $("run-error").textContent = e.message;
+  },
 };
+
+// Futás közben látszik a „Megszakítás” gomb: keresésnél a keresőpanelen (pl. a szűrők
+// módosításához), jelentkezési futásnál az ügynökök kártyáján.
+function showRunning(kind) {
+  $("search-running").hidden = kind !== "search";
+  $("cancel-run").hidden = kind !== "apply";
+  $("cancel-search").disabled = false;
+  $("cancel-run").disabled = false;
+}
+
+async function cancelRun() {
+  if (!state.runId) return;
+  $("cancel-search").disabled = true;
+  $("cancel-run").disabled = true;
+  $("search-running-text").textContent = "Megszakítás…";
+  try {
+    await api(`/api/runs/${encodeURIComponent(state.runId)}/cancel`, {});
+  } catch (error) {
+    $("form-error").textContent = error.message;
+  }
+}
 
 function listen(runId, buttons) {
   if (state.stream) state.stream.close();
   buttons.forEach((button) => { button.disabled = true; });
-  const finish = (errorMessage) => {
+  state.runId = runId;
+  showRunning(state.runKind);
+  const finish = (errorMessage, cancelled = false) => {
     stream.close();
     buttons.forEach((button) => { button.disabled = false; });
     document.querySelectorAll(".agent.running").forEach((node) => node.classList.remove("running"));
-    if (errorMessage) ticker(errorMessage, "error");
+    if (cancelled) {
+      ticker("Megszakítva – módosíthatod a beállításokat, és indíthatod újra.", "done");
+      if (state.runKind === "search") $("form-error").textContent = "Keresés megszakítva – módosítsd a szűrőket, és keress újra.";
+    } else if (errorMessage) ticker(errorMessage, "error");
     else ticker(`Kész · ${seconds(performance.now() - state.runStarted)}`, "done");
     state.running = false;
+    state.runId = null;
+    showRunning(null);
+    $("search-running-text").textContent = "Keresés folyamatban…";
     showFallbacks();
   };
   const stream = new EventSource(`/api/runs/${runId}/events`);
@@ -596,6 +653,7 @@ function listen(runId, buttons) {
     if (HANDLERS[event.type]) HANDLERS[event.type](event);
     if (event.type === "run_done") finish();
     if (event.type === "error") finish(event.message);
+    if (event.type === "cancelled") finish(event.message, true);
   };
   stream.onerror = () => {
     $("run-error").textContent = "Megszakadt a kapcsolat a szerverrel.";
@@ -857,6 +915,7 @@ async function init() {
   };
   const abort = (error) => {
     state.running = false;
+    showRunning(null);
     buttons.forEach((button) => { button.disabled = false; });
     $("form-error").textContent = error.message;
   };
@@ -868,9 +927,17 @@ async function init() {
     if (!begin()) return;
     resetRunView({ keepRecommendations: false });
     $("browser-log").replaceChildren();
+    $("browser-log-wrap").hidden = true;
+    $("browser-log-wrap").open = true;
+    state.log = { pages: 0, found: 0, skipped: 0 };
+    $("results").dataset.source = web ? "web" : "mail";
+    $("results").hidden = false;
     state.selectedJob = null;
     state.scout = null;
     state.webSearch = web;
+    state.runKind = "search";
+    $("search-running-text").textContent = web ? "A böngészőügynök keres…" : "Értesítők olvasása…";
+    showRunning("search");
     try {
       listen((await api(path, { cv_text: $("cv-text").value, ...body })).run_id, buttons);
     } catch (error) {
@@ -885,10 +952,10 @@ async function init() {
     work_mode: $("filter-work-mode").value,
     hours: $("filter-hours").value,
   });
+  // Üres keresőszónál a szerver az önéletrajzból választ egyet (és visszaküldi, hogy látszódjon).
   const searchKeyword = () => {
-    const keyword = $("web-keyword").value.trim();
-    if (!keyword) { $("form-error").textContent = "Írj be egy keresőszót."; return; }
-    discover("/api/discover/web", { keyword, filters: searchFilters() }, true);
+    $("keyword-note").textContent = "";
+    discover("/api/discover/web", { keyword: $("web-keyword").value.trim(), filters: searchFilters() }, true);
   };
   const searchUrl = () => {
     const url = $("web-url").value.trim();
@@ -896,6 +963,19 @@ async function init() {
     discover("/api/discover/web", { url, filters: searchFilters() }, true);
   };
   $("discover-keyword").addEventListener("click", searchKeyword);
+  $("cancel-search").addEventListener("click", cancelRun);
+  $("cancel-run").addEventListener("click", cancelRun);
+
+  // Két külön keresési mód: webes keresés és a postafiók (LinkedIn-értesítők). Az eredménylista
+  // csak annál a fülnél látszik, amelyikből jött.
+  $("source-tabs").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-source]");
+    if (!button) return;
+    $("source-tabs").querySelectorAll("button").forEach((node) => node.classList.toggle("active", node === button));
+    document.querySelectorAll(".source-panel").forEach((panel) => { panel.hidden = panel.dataset.sourcePanel !== button.dataset.source; });
+    const results = $("results");
+    results.hidden = Boolean(results.dataset.source) && results.dataset.source !== button.dataset.source;
+  });
   $("discover-url").addEventListener("click", searchUrl);
   $("web-keyword").addEventListener("keydown", (event) => { if (event.key === "Enter") searchKeyword(); });
   $("web-url").addEventListener("keydown", (event) => { if (event.key === "Enter") searchUrl(); });
@@ -905,6 +985,7 @@ async function init() {
     if (!$("cv-text").value.trim()) { $("form-error").textContent = "Előbb adj meg egy önéletrajzot."; return; }
     if (!$("posting-text").value.trim()) { $("form-error").textContent = "Válassz hirdetést, vagy másold be a szövegét."; return; }
     if (!begin()) return;
+    state.runKind = "apply";
     resetRunView({ keepRecommendations: true });
     // Ha a hirdetés az állásfelderítésből jött, az első ügynök munkája látszódjon tovább.
     if (state.selectedJob && state.scout) setAgent("scout", "done", state.scout.detail, state.scout.time);

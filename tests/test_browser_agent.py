@@ -126,7 +126,7 @@ def test_find_leads_follows_next_page_and_uses_real_links():
     browser = FakeBrowser(PAGES)
     steps = []
 
-    async def on_step(step, page, decision, found):
+    async def on_step(step, page, decision, found, skipped):
         steps.append((step, found))
 
     leads = asyncio.run(
@@ -225,8 +225,70 @@ def test_api_discover_web_builds_profession_url(client):
     assert response.json()["start_url"] == "https://www.profession.hu/allasok/1,0,0,python"
 
 
-def test_api_discover_web_needs_target(client):
-    assert client.post("/api/discover/web", json={"cv_text": "Python"}).status_code == 422
+def test_api_discover_web_without_keyword_uses_cv(client):
+    """Se cím, se keresőszó: az ügynök az önéletrajzból választ keresőszót (a futás része)."""
+    cv = "# Kiss Bence\n\nVillanyszerelő · Kecskemét · kiss@example.com\n"
+    response = client.post("/api/discover/web", json={"cv_text": cv, "filters": {"region": "bacs-kiskun"}})
+    assert response.status_code == 200
+    with client.stream("GET", f"/api/runs/{response.json()['run_id']}/events") as stream:
+        events = [json.loads(line[6:]) for line in stream.iter_lines() if line.startswith("data: ")]
+    keyword = next(event for event in events if event["type"] == "keyword")
+    assert keyword["keyword"] == "villanyszerelő"
+    assert any("bacs-kiskun" in event.get("url", "") for event in events) or events[-1]["type"] == "error"
+
+
+def test_api_discover_web_without_keyword_needs_usable_cv(client):
+    response = client.post("/api/discover/web", json={"cv_text": "x"})
+    with client.stream("GET", f"/api/runs/{response.json()['run_id']}/events") as stream:
+        events = [json.loads(line[6:]) for line in stream.iter_lines() if line.startswith("data: ")]
+    assert events[-1]["type"] == "error" and "keresőszó" in events[-1]["message"]
+
+
+def test_run_can_be_cancelled(client):
+    from hired import orchestrator
+
+    async def scenario():
+        run = orchestrator.Run()
+        orchestrator.start(run, asyncio.sleep(30))
+        await asyncio.sleep(0)
+        assert run.cancel()
+        events = [event async for event in run.stream()]
+        assert events[-1]["type"] == "cancelled" and run.finished
+        assert not run.cancel()  # a befejezett futást nem lehet újra megszakítani
+
+    asyncio.run(scenario())
+    assert client.post("/api/runs/nincs/cancel").status_code == 404
+
+
+def test_region_check_and_remote_jobs_are_flagged():
+    from hired.agents.browser_scout import _collect, region_matches
+    from hired.models import SearchFilters
+
+    assert region_matches("budapest", "Budapest XIII. kerület") and region_matches("budapest", "")
+    assert not region_matches("budapest", "Debrecen")
+    assert not region_matches("csongrad-csanad", "Budapest")
+    assert region_matches("csongrad-csanad", "Csongrád-Csanád megye, Szeged") and region_matches("pest", "Budapest")
+
+    page = snapshot_from_html(f"{BASE}/allasok/1,0,0,python", PAGE_1)
+    decision = BrowseStep(
+        jobs=[
+            BrowsedJob(title="Szegedi", company="A", location="Szeged", link_index=1),
+            BrowsedJob(title="Pesti, távmunka", company="B", location="Budapest", link_index=2, remote=True),
+            BrowsedJob(title="Pesti, bejárós", company="C", location="Budapest", link_index=3),
+        ],
+        next_link_index=0,
+        note="",
+    )
+    leads: dict = {}
+    skipped = _collect(leads, page, decision, set(), SearchFilters(region="csongrad-csanad"))
+    by_title = {lead.title: lead for lead in leads.values()}
+    assert skipped == 1 and set(by_title) == {"Szegedi", "Pesti, távmunka"}
+    assert by_title["Pesti, távmunka"].remote and "távmunkában" in by_title["Pesti, távmunka"].location_note
+    assert by_title["Szegedi"].location_note == ""
+    # Bejárós szűrőnél a távmunkás, más helyszínű hirdetés sem maradhat bent.
+    leads = {}
+    _collect(leads, page, decision, set(), SearchFilters(region="csongrad-csanad", work_mode="onsite"))
+    assert [lead.title for lead in leads.values()] == ["Szegedi"]
 
 
 def test_api_rejects_local_urls(monkeypatch):

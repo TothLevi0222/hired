@@ -35,6 +35,7 @@ from .models import (
     QuickScoreList,
     Requirement,
     Review,
+    SearchKeyword,
 )
 
 T = TypeVar("T", bound=BaseModel)
@@ -182,6 +183,38 @@ def _browser_scout(inputs: dict[str, str]) -> BrowseStep:
             jobs.append(BrowsedJob(title=text, company="", location="", link_index=index))
     note = f"{len(jobs)} hirdetésnek tűnő link (URL-minta alapján, nem AI)."
     return BrowseStep(jobs=jobs, next_link_index=next_index, note=note)
+
+
+# Ha az önéletrajzból nem derül ki a szakma, a bemutatkozás szavai alapján.
+_KEYWORD_HINTS = [
+    (re.compile(r"python", re.I), "python fejlesztő"),
+    (re.compile(r"java\b|javascript|react|fejleszt|programoz|informatik", re.I), "junior fejlesztő"),
+    (re.compile(r"ápol", re.I), "ápoló"),
+    (re.compile(r"könyvel|számvitel", re.I), "könyvelő"),
+    (re.compile(r"tanár|tanít", re.I), "tanár"),
+    (re.compile(r"villany", re.I), "villanyszerelő"),
+    (re.compile(r"mérnök", re.I), "mérnök"),
+]
+
+
+def _keyword(inputs: dict[str, str]) -> SearchKeyword:
+    """Mock: a fejléc szakmája (a név alatti első sor), vagy az első munkahely pozíciója."""
+    lines = [line.strip() for line in inputs["original_cv"].splitlines() if line.strip()]
+    for line in lines[1:3]:
+        first = line.lstrip("#*_ ").split("·")[0].strip(" *_")
+        if first and not re.search(r"[@\d]|\.(hu|com)", first) and len(first.split()) <= 5 and len(line.split("·")) > 1:
+            if first.lower() not in {"budapest", "szeged", "debrecen", "pécs", "győr"}:
+                return SearchKeyword(keyword=first.lower(), reason="Az önéletrajz fejlécéből (mock, nem AI).")
+    for line in lines:
+        if line.startswith("### "):
+            role = re.split(r"\s[–-]\s|,|\(", line[4:])[0].strip()
+            if role:
+                return SearchKeyword(keyword=role.lower(), reason="Az első munkahely pozíciójából (mock, nem AI).")
+    text = inputs["original_cv"]
+    for pattern, keyword in _KEYWORD_HINTS:
+        if pattern.search(text):
+            return SearchKeyword(keyword=keyword, reason="Az önéletrajz szavai alapján (mock, nem AI).")
+    return SearchKeyword(keyword="", reason="")
 
 
 def _posting_reader(inputs: dict[str, str]) -> PostingPage:
@@ -559,6 +592,7 @@ def _critic(inputs: dict[str, str]) -> Review:
 _HANDLERS = {
     "scout": _scout,
     "browser_scout": _browser_scout,
+    "keyword": _keyword,
     "posting_reader": _posting_reader,
     "matcher_quick": _matcher_quick,
     "analyzer": _analyzer,

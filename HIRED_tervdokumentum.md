@@ -10,9 +10,9 @@ Záróprojekt · tervdokumentum · 2026. november
 
 | Név | E-mail | Tervezett hozzájárulás |
 |---|---|---|
-| Tóth Levente | (e-mail eltávolítva) | **Ügynökréteg és háttérrendszer:** karmester (orchestrator), közös LLM-réteg (OmniRoute / Claude / mock), böngészőügynök (Profession.hu, karrieroldalak), FastAPI-szerver és élő eseményfolyam, teljesítmény és hibatűrés (újrapróbálás, beragadt szolgáltató kezelése). |
+| Tóth Levente | (e-mail eltávolítva) | **Ügynökréteg és háttérrendszer:** karmester (orchestrator), közös LLM-réteg (univerzális API-kulcs bármely szolgáltatóhoz / OmniRoute / Claude / mock, demóbiztosíték), böngészőügynök (Profession.hu, karrieroldalak), FastAPI-szerver és élő eseményfolyam, teljesítmény és hibatűrés (újrapróbálás, beragadt szolgáltató kezelése). |
 | Tolnai-Tóth Zétény | (e-mail eltávolítva) | **Tartalomügynökök és minőség:** író, tényellenőr (modell + kódszintű őr), HR-kritikus és a szintenkénti szempontrendszer, promptok finomítása, kiértékelés (a kitalált állítások kiszűrése, pontszámok körönként), tesztek. |
-| Vass Gergő Dániel | (e-mail eltávolítva) | **Termék, felület és adatok:** projektkoncepció és összefoglaló, webes felület (élő ügynökkövetés, pontszámgörbe, letöltés), önéletrajz-beolvasás (PDF, Word → Markdown), demóadatok (önéletrajzok, hirdetések, értesítő e-mailek), Gmail-MCP-s értesítőforrás, demó-forgatókönyv és bemutató. |
+| Vass Gergő Dániel | (e-mail eltávolítva) | **Termék, felület és adatok:** projektkoncepció és összefoglaló, webes felület (élő ügynökkövetés, pontszámgörbe, letöltés), önéletrajz-beolvasás (PDF, Word → Markdown), demóadatok (önéletrajzok, hirdetések, értesítő e-mailek), saját postafiók (IMAP) mint értesítőforrás, demó-forgatókönyv és bemutató. |
 
 A feladatmegosztás javaslat. A közös részeket (architektúra, kódáttekintés, demó) hárman együtt végezzük.
 
@@ -50,11 +50,13 @@ A HIRED egy jelentkezés-asszisztens: a felhasználó oldalán áll, és segít 
 ### Capabilities (képességek)
 
 - Hirdetés elemzése: követelmények, kulcsszavak, szint (gyakornok, junior, medior, senior).
-- Hirdetések felderítése értesítő e-mailekből és nyilvános találati oldalakról, gyors előszűrés az önéletrajz alapján.
+- Hirdetések felderítése értesítő e-mailekből (demó-postafiók vagy a felhasználó saját postafiókja IMAP-on, csak olvasásra) és nyilvános találati oldalakról, gyors előszűrés az önéletrajz alapján.
 - Önéletrajz beolvasása PDF-ből (kéthasábosból is), Wordből és Markdownból.
 - Illesztési tábla bizonyítékkal és konkrét javaslatokkal.
-- Igazított önéletrajz és motivációs levél magyarul vagy angolul, a hirdetés nyelvén.
+- Igazított önéletrajz és motivációs levél magyarul vagy angolul, a hirdetés nyelvén; letöltés Word (.docx), PDF és Markdown formában.
+- Mérhető kiértékelés a demó-önéletrajzokon és promptinjekció-teszt, mock vagy éles modellel (`python -m hired.evaluate`).
 - Tényellenőrzés és toborzói visszajelzés körönként, élőben követhető felületen.
+- Bármely AI-szolgáltató kulcsával működik (OpenAI, Anthropic, Gemini, OpenRouter, Groq, egyetemi gateway). A kulcsot a felületen vagy a `kulcs_beallitas.bat`-tal lehet megadni; a HIRED élőben kipróbálja.
 
 ### Data Inventory (adatleltár)
 
@@ -63,9 +65,11 @@ A HIRED egy jelentkezés-asszisztens: a felhasználó oldalán áll, és segít 
 | Önéletrajz | a felhasználó tölti fel | illesztés, írás, tényellenőrzés | csak a futás idejére, a memóriában |
 | Saját projektlista (opcionális) | a felhasználó adja meg | további bizonyíték | csak a futás idejére |
 | Álláshirdetés szövege | bemásolva, vagy nyilvános oldalról letöltve | elemzés, írás | csak a futás idejére |
-| LinkedIn-állásértesítők | a felhasználó saját postafiókja (MCP), demóban helyi `.eml` fájlok | hirdetések felderítése | nem tároljuk |
+| LinkedIn-állásértesítők | a felhasználó saját postafiókja (IMAP, csak olvasás, az utolsó 2 hét értesítői), demóban helyi `.eml` fájlok | hirdetések felderítése | nem tároljuk |
+| Postafiók-hozzáférés | a felhasználó adja meg (e-mail-cím + alkalmazásjelszó) | értesítők olvasása | csak az adott gépen: memóriában, vagy kérésre a `.env`-ben; a jelszó a felületre sosem kerül vissza |
 | Nyilvános találati oldalak | pl. Profession.hu, cégek karrieroldalai | hirdetések felderítése | nem tároljuk |
 | Demóadatok | kitalált önéletrajzok és hirdetések (`data/demo`) | fejlesztés, tesztek, bemutató | a repóban |
+| API-kulcs | a felhasználó (vagy a tanár) adja meg a felületen vagy a `kulcs_beallitas.bat`-tal | modellhívások | csak az adott gépen: a memóriában, vagy kérésre a `.env`-ben; a felületre sosem kerül vissza |
 
 Valódi személyes adat nem kerül a repóba. Az API-kulcsok a `.env` fájlban vannak, ami nincs verziókezelve.
 
@@ -99,13 +103,14 @@ A HIRED nem teljesíti, illetve kiszűri:
 |---|---|
 | Nyelv, csomagkezelés | Python 3.11+, uv |
 | Háttérrendszer | FastAPI, uvicorn, Server-Sent Events (élő eseményfolyam) |
-| Modellhívás | Anthropic SDK (Claude, strukturált kimenet) vagy OmniRoute AI-gateway (OpenAI-kompatibilis, több szolgáltató, tartalékmodell); mock mód API-kulcs nélkül |
+| Modellhívás | univerzális OpenAI-kompatibilis kliens bármely szolgáltató kulcsához (a szolgáltatót a kulcsból, a modellt a modelllistából választja), OmniRoute AI-gateway, Anthropic SDK; mock mód API-kulcs nélkül, és alapból bekapcsolt demóbiztosíték |
 | Adatszerkezetek | Pydantic-sémák: ezek az ügynökök kimeneti sémái is |
 | Böngészés | httpx, opcionálisan Playwright (Chromium / Edge / Chrome) a JavaScripttel renderelt oldalakhoz |
-| Dokumentumok | pypdf (PDF), saját Word-beolvasó (.docx) |
-| E-mail | Gmail MCP (tervezett), demóban helyi `.eml` postafiók |
+| Dokumentumok | pypdf (PDF, titkosítotthoz cryptography), saját Word-beolvasó és Word-író (.docx) |
+| E-mail | a felhasználó postafiókja IMAP-on, csak olvasásra (Gmail-alkalmazásjelszóval, Outlook, Freemail…); demóban helyi `.eml` postafiók. Gmail-MCP helyett: ahhoz minden felhasználónak saját Google Cloud OAuth-alkalmazás kellene |
 | Felület | HTML, CSS, JavaScript (keretrendszer nélkül) |
-| Tesztelés | pytest (jelenleg 92 teszt, hálózat és API-kulcs nélkül is futnak) |
+| Kiértékelés | `python -m hired.evaluate`: 60 mock futás (minden demó-önéletrajz × minden hirdetés) vagy éles modellel 3–6 pár, plusz 3 promptinjekció-támadás; jelentés a `data/eval/` mappában |
+| Tesztelés | pytest (jelenleg 177 teszt, hálózat és API-kulcs nélkül is futnak; kamu szolgáltatókkal szimulálják az éles eltéréseket) |
 
 ### Adatok
 
@@ -117,8 +122,11 @@ Kitalált demó-önéletrajzok több szakmából és szintről (pályakezdő, se
 |---|---|---|
 | A modell kitalál tapasztalatot | hamis önéletrajz, a felhasználó lebukik az interjún | külön tényellenőr ügynök + kódszintű őr a hiányzó követelményekre + szó szerinti visszakeresés az eredetiben |
 | A modell kihagy valódi, releváns tapasztalatot | gyengébb anyag | a tényellenőr a kimaradt elemeket is jelzi, az író visszateszi őket |
-| Prompt injection a hirdetésekben, weboldalakon | az ügynök idegen utasítást követ | a bemenetek adatként, címkézett blokkokban érkeznek; a böngészőügynök csak az oldalon ténylegesen szereplő linkre hivatkozhat sorszámmal |
-| Szolgáltatói hiba, lassú vagy beragadt modell | elakad a futás | streamelés, beragadás-figyelés, újrapróbálás, tartalékmodell (OmniRoute), mock mód tartaléknak |
+| Prompt injection a hirdetésekben, weboldalakon, önéletrajzban | az ügynök idegen utasítást követ | a bemenetek adatként, címkézett blokkokban érkeznek; a láthatatlan tartalmat (HTML-megjegyzés, nulla szélességű karakter) feldolgozás előtt eldobjuk; a böngészőügynök csak az oldalon ténylegesen szereplő linkre hivatkozhat sorszámmal; 3 támadással mérve (`--injekcio`) |
+| Szolgáltatói hiba, lassú vagy beragadt modell | elakad a futás | streamelés, beragadás-figyelés, újrapróbálás, tartalékmodell (OmniRoute); demóbiztosíték: a sikertelen lépést a mock viszi tovább, megszakítóval, látható jelzéssel |
+| A tanári kulcsot csak az előadás előtt kapjuk meg, a szolgáltató ismeretlen | nincs idő kipróbálni | univerzális kliens a szolgáltatók ismert eltéréseire felkészítve; `kulcs_beallitas.bat --teljes` vagy az API-kulcs gomb egy lépésben beállítja és élőben kipróbálja |
+| Közös kulcs: rate limit, elfogyó keret | lassú vagy megszakadó futás | várakozás és újrapróbálás (Retry-After), az elfogyott keret azonnali felismerése, demóbiztosíték |
+| Az ingyenes szolgáltatók elfogynak vagy megszűnnek (valós eset: OmniRoute, nov. 28.) | a futás leáll | demóbiztosíték alapból bekapcsolva; saját kulcs a felületen, újraindítás nélkül |
 | Túl hosszú modellválasz (max_tokens) | megszakad a futás | rövid, célzott kimeneti sémák (pl. a tényellenőr csak a cseréket küldi vissza) |
 | Lassú keresés | rossz felhasználói élmény | a következő találati oldal előretöltése, korlátozott oldalszám |
 | Személyes adatok kezelése | adatvédelmi kockázat | nincs tárolás, kulcsok a `.env`-ben, a repóban csak kitalált adatok |
@@ -134,7 +142,8 @@ Kitalált demó-önéletrajzok több szakmából és szintről (pályakezdő, se
 | M1 – Koncepció és architektúra | 1. hét eleje (nov. 16–19.) | projektötlet, az ügynökök szerepe és a folyamat megtervezése, projektösszefoglaló | mindenki |
 | M2 – Működő prototípus | 1. hét vége (nov. 20–23.) | a teljes folyamat végigfut mock módban és éles modellel; webes felület | Tóth Levente, Vass Gergő Dániel |
 | M3 – Terv beadása, minőség és biztonság | 2. hét eleje (nov. 24–26.) | ez a tervdokumentum és a pull request a project-noemi/agents repóban; tényellenőr és kritikus finomítása, kiértékelés a demó-önéletrajzokon, prompt injection elleni tesztek | mindenki; a minőségi rész: Tolnai-Tóth Zétény |
-| M4 – Valós adatforrások | 2. hét közepe (nov. 26–28.) | Gmail-MCP-s értesítőforrás, böngészőügynök több oldalon, teljesítmény | Tóth Levente, Vass Gergő Dániel |
+| M4 – Valós adatforrások | 2. hét közepe (nov. 26–28.) – **kész** | saját postafiók IMAP-on (Gmail-MCP helyett), böngészőügynök több oldalon, teljesítmény, Word-letöltés | Tóth Levente, Vass Gergő Dániel |
+| M4b – Univerzális kulcs és demóbiztonság | 2. hét közepe (nov. 28.) – **kész** | bármely szolgáltató kulcsa (parancssor és felület), demóbiztosíték, a teljes kódbázis átnézése (43 javított hiba), mérhető kiértékelés és promptinjekció-teszt éles modellel | Tóth Levente |
 | M5 – Végleges beadás és demó | 2. hét vége (nov. 29–30.) | dokumentáció, demó-forgatókönyv (kb. 4 perc), bemutató | mindenki |
 
 A projekt két hétre oszlik el (2026. november 16–30.), a végleges beadás november 30. Az M3 minőségi része és az M4 párhuzamosan is futhat, mert más-más csapattag felel értük.

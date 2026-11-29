@@ -4,9 +4,6 @@ rem Az ablakot hagyd nyitva, amig hasznalod; bezarasa leallitja a szervert.
 title HIRED
 cd /d "%~dp0"
 
-rem A Windows intelligens alkalmazasvezerlese letiltja az uv sajat (alairatlan) Pythonjat,
-rem ezert csak a gepre telepitett, alairt Pythont hasznaljuk.
-set UV_PYTHON_PREFERENCE=only-system
 
 rem OmniRoute (AI-gateway): csak akkor kell, ha a .env-ben be van allitva (OMNIROUTE_BASE_URL).
 rem A gep ujrainditasa utan nem fut, ezert ha nem figyel a portja, kulon (kis meretu) ablakban
@@ -20,7 +17,7 @@ if not errorlevel 1 goto omniroute_done
 :omniroute_needed
 findstr /r /c:"^OMNIROUTE_BASE_URL=..*" ".env" >nul 2>nul
 if errorlevel 1 goto omniroute_done
-powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 20128 -State Listen -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"
+call :port_open 20128
 if not errorlevel 1 goto omniroute_done
 where omniroute >nul 2>nul
 if errorlevel 1 (
@@ -34,7 +31,7 @@ if errorlevel 1 (
 )
 echo OmniRoute (AI-gateway) inditasa kulon ablakban...
 start "OmniRoute" /min /d "%USERPROFILE%" cmd /k omniroute serve --no-open
-powershell -NoProfile -Command "for ($i = 0; $i -lt 90; $i++) { if (Get-NetTCPConnection -LocalPort 20128 -State Listen -ErrorAction SilentlyContinue) { exit 0 }; Start-Sleep -Seconds 1 }; exit 1"
+powershell -NoProfile -Command "for ($i = 0; $i -lt 90; $i++) { try { (New-Object Net.Sockets.TcpClient).Connect('127.0.0.1', 20128); exit 0 } catch { Start-Sleep -Seconds 1 } }; exit 1"
 if errorlevel 1 (
     echo FIGYELEM: az OmniRoute 90 masodperc alatt sem indult el. Nezd meg az "OmniRoute" ablakot.
 ) else (
@@ -42,9 +39,10 @@ if errorlevel 1 (
 )
 :omniroute_done
 
-rem Ha a szerver mar fut, csak a bongeszot nyitjuk meg.
-powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) { exit 1 }"
-if errorlevel 1 (
+rem Ha a szerver mar fut, csak a bongeszot nyitjuk meg. (Ha a port-ellenorzes barmiert
+rem elbukik, ugy vesszuk, hogy nem fut - korabban ilyenkor tevesen "mar fut"-ot hitt, es kilepett.)
+call :port_open 8000
+if not errorlevel 1 (
     echo A HIRED mar fut, csak a feluletet nyitom meg.
     echo Ha kozben valtozott a .env ^(pl. uj kulcs^), zard be a "HIRED" ablakot, es inditsd ujra ezt a fajlt.
     powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0open_hired.ps1"
@@ -59,6 +57,16 @@ if errorlevel 1 (
     exit /b 1
 )
 
+rem A Windows intelligens alkalmazasvezerlese letilthatja az uv sajat (alairatlan) Pythonjat,
+rem ezert ha van a gepen megfelelo, telepitett Python, azt hasznaljuk. Ha nincs (pl. egy
+rem csapattars gepen), az uv sajat Pythonjat toltjuk le - korabban ilyenkor nem indult el.
+set UV_PYTHON_PREFERENCE=only-system
+uv python find --system >nul 2>nul
+if errorlevel 1 (
+    echo Nincs a gepre telepitett, megfelelo Python - az uv sajat Pythonjat hasznalom.
+    set UV_PYTHON_PREFERENCE=managed
+)
+
 rem A hatterben megvarjuk, amig a szerver valaszol, es akkor nyitjuk meg a feluletet
 rem kulon alkalmazasablakban (cimsor nelkul), lasd open_hired.ps1.
 start "" /min powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0open_hired.ps1" -WaitForServer
@@ -71,3 +79,9 @@ uv run python -m uvicorn hired.server:app --port 8000
 echo.
 echo A szerver leallt.
 pause
+exit /b
+
+rem Figyel-e valami a megadott porton? 0 = igen; minden mas (hiba is) = nem.
+:port_open
+powershell -NoProfile -Command "try { (New-Object Net.Sockets.TcpClient).Connect('127.0.0.1', %1); exit 0 } catch { exit 1 }" >nul 2>nul
+exit /b %errorlevel%

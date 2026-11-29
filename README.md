@@ -36,7 +36,7 @@ uv run python -m pytest
 
 A `.env` fájl (benne a kulcsokkal) **nem kerül fel a GitHubra**, ezért egy friss letöltés kulcs nélkül, **mock módban** indul: minden működik, csak szabályalapú ügynökökkel. Éles (AI) módhoz mindenkinek saját beállítás kell:
 
-1. **Alap:** [uv](https://docs.astral.sh/uv/) és Python 3.11+ (Windowson a python.org-ról telepített, aláírt Python; az uv saját Pythonját az intelligens alkalmazásvezérlés letilthatja). Utána `uv sync`.
+1. **Alap:** [uv](https://docs.astral.sh/uv/) és Python 3.11+ (Windowson ajánlott a python.org-ról telepített, aláírt Python, mert az uv saját Pythonját az intelligens alkalmazásvezérlés letilthatja; ha nincs telepített Python, a `start_hired.bat` az uv sajátját tölti le). Utána `uv sync`.
 2. **Éles mód – a két lehetőség közül egy:**
    - **OmniRoute (ingyenes szolgáltatókkal is működik):** `npm install -g omniroute`, majd `omniroute serve`, a megnyíló felületen (<http://localhost:20128>) a szolgáltatók bekötése és egy API-kulcs létrehozása. A `.env`-be (minta: `.env.example`): `OMNIROUTE_BASE_URL=http://localhost:20128/v1`, `OMNIROUTE_API_KEY=…`, `OMNIROUTE_MODEL=auto/claude-sonnet`.
    - **Közvetlenül Claude:** `ANTHROPIC_API_KEY=…` a `.env`-be – ehhez nem kell OmniRoute.
@@ -85,7 +85,7 @@ A kliens magától kezeli a szolgáltatók ismert eltéréseit: `max_completion_
 
 ## Saját postafiók (valódi LinkedIn-értesítők)
 
-Az „Állások keresése az értesítőkből” gomb mellett választható a **saját postafiók** is. A **Postafiók…** gombbal megadható egy e-mail-cím és egy **alkalmazásjelszó** (Gmailnél: Google-fiók → Biztonság → Kétlépcsős azonosítás → Alkalmazásjelszavak; a fiók saját jelszava nem jó). A HIRED IMAP-on, **csak olvasásra** keresi meg az utolsó két hét LinkedIn-állásértesítőit: semmit nem jelöl olvasottnak, nem töröl és nem küld. Gmail, Outlook, Freemail és a legtöbb szolgáltató működik vele; egyéb esetben az IMAP-szerver is megadható. A „Megjegyzés ezen a gépen” bejelölésével a `.env`-be kerül (`HIRED_MAIL_ADDRESS`, `HIRED_MAIL_PASSWORD`).
+A **LinkedIn-értesítők (e-mail)** fülön a demó-postafiók mellett választható a **saját postafiók** is. A **Postafiók beállítása…** gombbal megadható egy e-mail-cím és egy **alkalmazásjelszó** (Gmailnél: Google-fiók → Biztonság → Kétlépcsős azonosítás → Alkalmazásjelszavak; a fiók saját jelszava nem jó). A HIRED IMAP-on, **csak olvasásra** keresi meg az utolsó két hét LinkedIn-állásértesítőit: semmit nem jelöl olvasottnak, nem töröl és nem küld. Gmail, Outlook, Freemail és a legtöbb szolgáltató működik vele; egyéb esetben az IMAP-szerver is megadható. A „Megjegyzés ezen a gépen” bejelölésével a `.env`-be kerül (`HIRED_MAIL_ADDRESS`, `HIRED_MAIL_PASSWORD`).
 
 A terv eredetileg Gmail-MCP-t írt. Ahhoz viszont minden felhasználónak saját Google Cloud OAuth-alkalmazást kellene létrehoznia, ezért IMAP-ot használunk: ez bárkinél működik egy alkalmazásjelszóval. A valódi értesítő csak címet, céget és linket tartalmaz: a kiválasztott hirdetés szövegét a LinkedInről kell bemásolni (a kártyán a „megnyitás ↗” link oda visz).
 
@@ -140,7 +140,7 @@ A folyamat: **állásfelderítő → hirdetéselemző → illesztő** egyszer fu
 
 A „2 Álláshirdetés” panelen:
 
-- **Keresés a Profession.hu-n:** beírsz egy keresőszót (pl. „junior python fejlesztő”), a böngészőügynök megnyitja a találati oldalt, és lapoz is, ha kell.
+- **Keresés a Profession.hu-n:** beírsz egy keresőszót (pl. „junior python fejlesztő”), a böngészőügynök megnyitja a találati oldalt, és lapoz is, ha kell. Ha üresen hagyod a keresőszót, az ügynök az önéletrajzod alapján választ egyet (és kiírja, mit választott). A futó keresés a **Megszakítás** gombbal leállítható, pl. ha a szűrőkön módosítanál. A szűrőknek nem megfelelő helyszínű hirdetéseket a kód is kiszűri; a más helyszínű, de távmunkában végezhető hirdetések bent maradnak, „távmunka / home office” jelöléssel és megjegyzéssel.
 - **Szűrők a keresés előtt:** megye vagy Budapest, település, munkavégzés (bejárós / online / mindkettő) és heti óraszám (teljes 40 óra / részmunkaidő 20–30 óra). A megyét, a távmunkát/hibridet és a munkaidőt a Profession.hu maga szűri; a települést és a bejárós munkát a böngészőügynök a találati listán (a település egyezését kódszinten is ellenőrizzük). Karrieroldalaknál minden szűrőt az ügynök alkalmaz.
 - **Oldal átnézése:** bármilyen találati oldal vagy egy cég karrieroldala (Greenhouse, Lever, Workable, saját oldal…) címe.
 

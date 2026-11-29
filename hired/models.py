@@ -24,6 +24,9 @@ class JobLead(BaseModel):
     company: str
     location: str
     url: str
+    # Webes keresésnél: távmunkában is végezhető-e, és ha a helyszín eltér a szűrőtől, miért maradt bent.
+    remote: bool = False
+    location_note: str = ""
 
 
 class JobLeadList(BaseModel):
@@ -69,6 +72,15 @@ class BrowsedJob(BaseModel):
     link_index: int
     # Hamis, ha a listán látható adatok egyértelműen ellentmondanak a keresési szűrőknek.
     matches_filters: bool = True
+    # Igaz, ha a listán látszik, hogy (részben) távmunkában / home office-ban is végezhető.
+    remote: bool = False
+
+
+class SearchKeyword(BaseModel):
+    """Keresőszó az önéletrajzból, ha a felhasználó nem adott meg sajátot."""
+
+    keyword: str
+    reason: str = ""
 
 
 class BrowseStep(BaseModel):

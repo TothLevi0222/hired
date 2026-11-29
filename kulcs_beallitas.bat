@@ -10,7 +10,6 @@ rem   kulcs_beallitas.bat --cim https://.../v1 ha a tanar adott cimet (base URL)
 rem   kulcs_beallitas.bat --modell gpt-4o      ha a tanar megmondta, melyik modell
 title HIRED - kulcs beallitasa
 cd /d "%~dp0"
-set UV_PYTHON_PREFERENCE=only-system
 chcp 65001 >nul
 
 where uv >nul 2>nul
@@ -19,6 +18,11 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+
+rem Telepitett Python, ha van megfelelo; kulonben az uv sajatja (lasd start_hired.bat).
+set UV_PYTHON_PREFERENCE=only-system
+uv python find --system >nul 2>nul
+if errorlevel 1 set UV_PYTHON_PREFERENCE=managed
 
 uv run python -m hired.keycheck %*
 echo.

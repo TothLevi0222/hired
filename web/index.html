@@ -111,7 +111,11 @@
 
         <div class="panel">
           <h2><span class="step">2</span>Álláshirdetés</h2>
-          <div class="web-search">
+          <div class="tabs source-tabs" id="source-tabs" role="tablist">
+            <button type="button" data-source="web" class="active">Keresés a weben</button>
+            <button type="button" data-source="mail">LinkedIn-értesítők (e-mail)</button>
+          </div>
+          <div class="web-search source-panel" data-source-panel="web">
             <div class="filters">
               <label>Megye
                 <select id="filter-region"><option value="">Mindegy</option></select>
@@ -136,26 +140,44 @@
               </label>
             </div>
             <div class="web-row">
-              <input id="web-keyword" type="text" placeholder="Keresőszó, pl. junior python fejlesztő">
+              <input id="web-keyword" type="text" placeholder="Keresőszó – üresen az önéletrajzod alapján keres">
               <button id="discover-keyword" class="button dark">Keresés a Profession.hu-n</button>
             </div>
             <div class="web-row">
               <input id="web-url" type="url" placeholder="Vagy egy karrier- / találati oldal címe: https://…">
               <button id="discover-url" class="button dark">Oldal átnézése</button>
             </div>
-            <p class="hint">A böngészőügynök megnyitja az oldalt, kigyűjti a hirdetéseket, és a választottat beolvassa.</p>
+            <p id="keyword-note" class="hint note"></p>
+            <p class="hint">A böngészőügynök megnyitja az oldalt, kigyűjti a hirdetéseket, és a választottat beolvassa.
+              A más helyszínű, de távmunkában végezhető hirdetéseket jelöli.</p>
           </div>
-          <div class="row">
-            <button id="discover" class="button">Állások keresése az értesítőkből</button>
-            <select id="discover-source" class="source-select" title="Honnan olvassa az állásértesítőket">
-              <option value="demo">demó-postafiók</option>
-              <option value="mailbox">saját postafiók</option>
-            </select>
-            <button id="mailbox-open" class="button small" type="button">Postafiók…</button>
-            <span class="hint">vagy másold be alább a hirdetés szövegét</span>
+          <div class="web-search source-panel" data-source-panel="mail" hidden>
+            <p class="hint">A LinkedIn állásértesítő e-mailjeidből gyűjti ki a hirdetéseket (az utolsó két hétből, csak olvasásra).</p>
+            <div class="row">
+              <select id="discover-source" class="source-select" title="Honnan olvassa az állásértesítőket">
+                <option value="demo">demó-postafiók</option>
+                <option value="mailbox">saját postafiók</option>
+              </select>
+              <button id="mailbox-open" class="button small" type="button">Postafiók beállítása…</button>
+            </div>
+            <div class="row">
+              <button id="discover" class="button dark">Állások keresése az értesítőkből</button>
+            </div>
           </div>
-          <ol id="browser-log" class="browser-log"></ol>
-          <div id="recommendations" class="recommendations"></div>
+          <div id="search-running" class="search-running" hidden>
+            <span class="ticker-dot"></span>
+            <span id="search-running-text">Keresés folyamatban…</span>
+            <button id="cancel-search" class="button small danger" type="button">■ Megszakítás</button>
+          </div>
+          <div id="results" class="results">
+            <details id="browser-log-wrap" class="browser-log-wrap" hidden open>
+              <summary id="browser-log-summary">Böngészési napló</summary>
+              <ol id="browser-log" class="browser-log"></ol>
+            </details>
+            <div id="recommendations" class="recommendations"></div>
+          </div>
+          <label class="field posting-label" for="posting-text">A hirdetés szövege
+            <span class="optional">a kiválasztott hirdetésé, vagy másold be ide bármelyiket</span></label>
           <textarea id="posting-text" rows="10" placeholder="A hirdetés teljes szövege."></textarea>
           <label class="check">
             <input type="checkbox" id="plant">
@@ -174,6 +196,7 @@
         <h2>Ügynökök</h2>
         <div class="row">
           <span id="round-label" class="status"></span>
+          <button id="cancel-run" class="button small danger" type="button" hidden>■ Megszakítás</button>
           <label class="toggle" title="Futás közben a lap az éppen készülő részhez görget">
             <input type="checkbox" id="follow" checked> Automatikus görgetés
           </label>

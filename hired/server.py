@@ -334,32 +334,39 @@ async def discover(request: DiscoverRequest) -> dict:
 @app.post("/api/discover/web")
 async def discover_web(request: DiscoverWebRequest) -> dict:
     cv_text = _require(request.cv_text, "önéletrajz")
+    filters = request.filters
+    if filters.region and filters.region not in PROFESSION_REGIONS:
+        raise HTTPException(status_code=422, detail="Ismeretlen megye.")
+    start_url: str | None = None
     if request.url.strip():
         start_url = request.url.strip()
         if "://" not in start_url:
             start_url = "https://" + start_url
     elif request.keyword.strip():
-        start_url = profession_search_url(request.keyword, request.filters)
-    else:
-        raise HTTPException(status_code=422, detail="Adj meg egy webcímet vagy egy keresőszót.")
-    try:
-        await asyncio.to_thread(check_url, start_url)  # a DNS-feloldás ne fogja meg a szervert
-    except BrowserError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        start_url = profession_search_url(request.keyword, filters)
+    # Se cím, se keresőszó: a keresőszót az önéletrajzból választja az ügynök (a futás része,
+    # hogy látszódjon és megszakítható legyen). A Profession.hu-cím mindig átmegy a check_url-en.
+    if start_url is not None:
+        try:
+            await asyncio.to_thread(check_url, start_url)  # a DNS-feloldás ne fogja meg a szervert
+        except BrowserError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     run = _register(orchestrator.Run())
-    filters = request.filters
-    if filters.region and filters.region not in PROFESSION_REGIONS:
-        raise HTTPException(status_code=422, detail="Ismeretlen megye.")
     filters_text = filters.describe(PROFESSION_REGIONS.get(filters.region, ("", 0))[0])
     agent_filters = filters
     if not request.url.strip():
-        # A Profession.hu a megyére, a távmunkára/hibridre és a munkaidőre maga szűr: az ügynök
-        # csak azt szűri, amire az oldal nem képes (település, bejárós munkavégzés).
-        agent_filters = SearchFilters(city=filters.city, work_mode="onsite" if filters.work_mode == "onsite" else "")
+        # A Profession.hu a megyére, a távmunkára/hibridre és a munkaidőre maga szűr, de a találati
+        # listán így is felbukkan más megyei (kiemelt, országos, távmunkás) hirdetés: a helyszínt az
+        # ügynök is ellenőrzi, a munkaidőt nem kell. A távmunkás, más helyszínű hirdetés jelölve marad.
+        agent_filters = SearchFilters(region=filters.region, city=filters.city, work_mode=filters.work_mode)
     orchestrator.start(
-        run, orchestrator.discover_web(run, llm, browser, start_url, cv_text, agent_filters, filters_text)
+        run,
+        orchestrator.discover_web(
+            run, llm, browser, start_url, cv_text, agent_filters, filters_text,
+            url_for_keyword=lambda keyword: profession_search_url(keyword, filters),
+        ),
     )
-    return {"run_id": run.id, "start_url": start_url}
+    return {"run_id": run.id, "start_url": start_url or ""}
 
 
 @app.post("/api/postings/fetch")
@@ -402,6 +409,15 @@ async def apply(request: ApplyRequest) -> dict:
         ),
     )
     return {"run_id": run.id}
+
+
+@app.post("/api/runs/{run_id}/cancel")
+async def cancel_run(run_id: str) -> dict:
+    """Futó keresés vagy jelentkezési futás megszakítása (pl. a szűrők módosításához)."""
+    run = runs.get(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Nincs ilyen futás.")
+    return {"cancelled": run.cancel()}
 
 
 @app.get("/api/runs/{run_id}/events")

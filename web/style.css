@@ -198,16 +198,33 @@ textarea:focus { outline: none; border-color: var(--accent); background: #fff; }
 .filters input::placeholder { color: #a2a5bb; }
 .filters select:focus, .filters input:focus { outline: none; border-color: var(--accent); background: #fff; }
 
-.browser-log { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
-.browser-log:empty { display: none; }
+.source-tabs { margin-bottom: 12px; }
+.source-panel[hidden] { display: none; }
+.button.danger { background: var(--bad-soft); color: var(--bad); }
+.button.danger:hover { background: #fbd5d5; }
+.search-running {
+  display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 8px 12px;
+  border-radius: 12px; background: var(--accent-soft); font-size: 13px; color: var(--ink-2);
+}
+.search-running[hidden] { display: none; }
+.search-running .ticker-dot { animation: blink 1s ease-in-out infinite; }
+.search-running .button { margin-left: auto; }
+.results[hidden] { display: none; }
+.browser-log-wrap { margin: 12px 0 0; font-size: 13px; }
+.browser-log-wrap summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+.browser-log { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .browser-log li {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline;
-  padding: 6px 10px; border-radius: 10px; background: var(--field); font-size: 13px;
+  display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; align-items: baseline;
+  padding: 6px 10px; border-radius: 10px; background: var(--field);
 }
 .browser-log .step { font-weight: 700; color: var(--accent); }
-.browser-log .page { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
-.browser-log .page a { color: inherit; }
+.browser-log .page { color: var(--ink-2); font-weight: 600; }
+.browser-log .page a { margin-left: 6px; color: var(--muted); text-decoration: none; font-weight: 400; }
+.browser-log .note { grid-column: 2 / 4; color: var(--muted); }
 .browser-log .found { color: var(--muted); white-space: nowrap; }
+.browser-log .found b { color: var(--good); }
+.job .pill.remote { margin-left: 6px; background: var(--accent-soft); color: var(--accent); font-size: 11px; vertical-align: middle; }
+.posting-label { margin-top: 14px; }
 .job .meta a { color: var(--accent); }
 .job .meta .warn { color: #b45309; }
 

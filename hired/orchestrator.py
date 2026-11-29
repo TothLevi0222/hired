@@ -35,9 +35,16 @@ class Run:
     async def emit(self, type_: str, **data: Any) -> None:
         async with self._changed:
             self.events.append({"type": type_, **data})
-            if type_ in ("run_done", "error"):
+            if type_ in ("run_done", "error", "cancelled"):
                 self.finished = True
             self._changed.notify_all()
+
+    def cancel(self) -> bool:
+        """A futás megszakítása (pl. a felhasználó módosítani akarja a szűrőket). Igaz, ha futott."""
+        if self.finished or self.task is None or self.task.done():
+            return False
+        self.task.cancel()
+        return True
 
     async def stream(self):
         index = 0
@@ -57,6 +64,10 @@ async def _guarded(run: Run, coroutine) -> None:
     try:
         await coroutine
         await run.emit("run_done")
+    except asyncio.CancelledError:
+        # A felhasználó szakította meg: a felület lezárja a futást, a böngésző-előtöltések a
+        # find_leads finally-ágában már leálltak.
+        await run.emit("cancelled", message="Megszakítva.")
     except (LLMError, BrowserError, MailboxError) as exc:
         await run.emit("error", message=str(exc))
     except Exception as exc:  # a felületnek akkor is le kell zárnia a futást
@@ -100,23 +111,36 @@ async def discover_web(
     run: Run,
     llm: LLM,
     browser: Browser,
-    start_url: str,
+    start_url: str | None,
     cv_text: str,
     filters: SearchFilters | None = None,
     filters_text: str = "",
+    url_for_keyword=None,
 ) -> None:
-    """Állásfelderítés weboldalról: a böngészőügynök bejárja a találati oldalakat."""
+    """Állásfelderítés weboldalról: a böngészőügynök bejárja a találati oldalakat.
+
+    Ha nincs kezdőcím (a felhasználó keresőszót sem adott meg), a keresőszót az önéletrajzból
+    választjuk, és a url_for_keyword(keresőszó) adja a találati oldal címét.
+    """
+    if start_url is None:
+        await run.emit("agent_start", agent="scout", detail="Keresőszó választása az önéletrajzból")
+        suggestion = await browser_scout.suggest_keyword(llm, cv_text)
+        if not suggestion.keyword:
+            raise LLMError("Az önéletrajzból nem sikerült keresőszót választani – írj be egyet.")
+        await run.emit("keyword", keyword=suggestion.keyword, reason=suggestion.reason)
+        start_url = url_for_keyword(suggestion.keyword)
     host = urlparse(start_url).netloc.removeprefix("www.")
     detail = f"Böngészés: {host} ({browser.name})" + (f" · szűrők: {filters_text}" if filters_text else "")
     await run.emit("agent_start", agent="scout", detail=detail)
 
-    async def on_step(step: int, page, decision, new_jobs: int) -> None:
+    async def on_step(step: int, page, decision, new_jobs: int, skipped: int) -> None:
         await run.emit(
             "browser_step",
             step=step,
             url=page.url,
             title=page.title,
             found=new_jobs,
+            skipped=skipped,
             note=decision.note,
         )
         await run.emit("agent_start", agent="scout", detail=f"{step}. oldal: {new_jobs} új hirdetés")
