@@ -32,10 +32,12 @@ def test_guess_region_uses_model_for_unknown_towns():
         mode, model = "test", "test"
 
         async def structured(self, *, agent, system, inputs, schema, effort="medium"):
-            assert agent == "region" and inputs["city"] == "Zalakaros"
-            return schema(region="zala")
+            # Elírásnál a modell a helyes nevet adja vissza.
+            return schema(region="zala", city="Zalakaros")
 
     assert asyncio.run(browser_scout.guess_region(Llm(), "Zalakaros")) == "zala"
+    assert asyncio.run(browser_scout.guess_region(Llm(), "zalakaros")) == "zala"  # kisbetű nem hiba
+    assert asyncio.run(browser_scout.guess_region(Llm(), "Zalakarosz")) == ""  # elírás: ismeretlen
     assert asyncio.run(browser_scout.guess_region(MockLLM(), "Kukutyin")) == ""  # a mock nem talál ki megyét
 
 
@@ -66,5 +68,22 @@ def test_city_only_search_uses_the_towns_county(monkeypatch):
             json={"cv_text": "CV", "keyword": "könyvelő", "filters": {"city": "Nagykanizsa"}},
         )
     body = response.json()
-    assert body["region"] == "zala"
+    assert body["region"] == "zala" and body["city_unknown"] is False
     assert body["start_url"].startswith("https://www.profession.hu/allasok/zala/1,0,43,")
+
+    # A település dönt: egy közben kiválasztott másik megyét felülír.
+    with TestClient(server.app) as client:
+        body = client.post(
+            "/api/discover/web",
+            json={"cv_text": "CV", "keyword": "könyvelő", "filters": {"city": "Budapest", "region": "csongrad-csanad"}},
+        ).json()
+    assert body["region"] == "budapest" and body["start_url"].startswith("https://www.profession.hu/allasok/budapest/")
+
+    # Ismeretlen (elírt) település: megye „Mindegy”, országos keresés, településre sem szűrünk.
+    with TestClient(server.app) as client:
+        body = client.post(
+            "/api/discover/web",
+            json={"cv_text": "CV", "keyword": "könyvelő", "filters": {"city": "Bdapestt", "region": "zala"}},
+        ).json()
+    assert body["region"] == "" and body["city_unknown"] is True
+    assert body["start_url"].startswith("https://www.profession.hu/allasok/1,0,0,")

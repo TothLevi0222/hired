@@ -114,8 +114,9 @@ def region_matches(region: str, location: str) -> bool:
 
 
 REGION_SYSTEM = """Egy magyarországi település nevét kapod. Add meg, melyik megyében van (Budapest külön számít),
-a megadott azonosítók egyikével (region). Ha nem magyarországi település, vagy nem tudod
-biztosan, üres szöveget adj."""
+a megadott azonosítók egyikével (region), és a település helyes nevét (city). Ha a név elírás,
+a city a helyes alak legyen. Ha nem magyarországi település, vagy nem tudod biztosan, mindkettő
+üres szöveg legyen."""
 
 
 async def guess_region(llm: LLM, city: str) -> str:
@@ -131,6 +132,10 @@ async def guess_region(llm: LLM, city: str) -> str:
         effort="low",
     )
     region = result.region.strip().lower()
+    # Elírt név („Bdapestt”): a modell kitalálná, mire gondolt, de akkor a településszűrő minden
+    # hirdetést kidobna – ezért ilyenkor ismeretlennek vesszük (a felület „Mindegy”-et mutat).
+    if result.city.strip() and fold(result.city) != fold(city):
+        return ""
     return region if region in PROFESSION_REGIONS else ""
 
 

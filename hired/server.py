@@ -353,8 +353,10 @@ async def discover(request: DiscoverRequest) -> dict:
     return {"run_id": run.id}
 
 
-# A település megyéjének kitalálására legfeljebb ennyit várunk (utána országos keresés).
-REGION_TIMEOUT = 15.0
+# A település megyéjének kitalálására legfeljebb ennyit várunk; utána marad a kiválasztott megye.
+# (Egy frissen indult OmniRoute első válasza 10–15 mp is lehet; a nagyobb településeket a táblázat
+# modell nélkül, azonnal ismeri.)
+REGION_TIMEOUT = 25.0
 
 
 @app.post("/api/discover/web")
@@ -364,15 +366,22 @@ async def discover_web(request: DiscoverWebRequest) -> dict:
     if filters.region and filters.region not in PROFESSION_REGIONS:
         raise HTTPException(status_code=422, detail="Ismeretlen megye.")
     start_url: str | None = None
-    if not request.url.strip() and filters.city.strip() and not filters.region:
+    city_unknown = False
+    if not request.url.strip() and filters.city.strip():
         # A Profession.hu településre nem tud szűrni (a városnév kimarad, országos lista jön):
-        # a település megyéjére keresünk, a települést a böngészőügynök és a kód szűri.
+        # a település megyéjére keresünk, a települést a böngészőügynök és a kód szűri. A település
+        # dönt: egy közben kiválasztott másik megyét felülír (Budapest + Csongrád-Csanád → Budapest).
+        # Ha a települést nem ismerjük fel (elírás), a megye „Mindegy”, és településre sem szűrünk –
+        # különben minden hirdetés kiesne. Ha a modell nem válaszol, marad, amit a felhasználó választott.
         try:
             region = await asyncio.wait_for(browser_scout.guess_region(llm, filters.city), timeout=REGION_TIMEOUT)
         except Exception:
-            region = ""
+            region = None
         if region:
             filters = filters.model_copy(update={"region": region})
+        elif region == "":
+            filters = filters.model_copy(update={"region": "", "city": ""})
+            city_unknown = True
     if request.url.strip():
         start_url = request.url.strip()
         if "://" not in start_url:
@@ -402,7 +411,7 @@ async def discover_web(request: DiscoverWebRequest) -> dict:
         ),
     )
     # region: a ténylegesen használt megye (ha a településből találtuk ki, a felület kiírja).
-    return {"run_id": run.id, "start_url": start_url or "", "region": filters.region}
+    return {"run_id": run.id, "start_url": start_url or "", "region": filters.region, "city_unknown": city_unknown}
 
 
 @app.post("/api/postings/fetch")

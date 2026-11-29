@@ -1004,13 +1004,22 @@ async function init() {
     showRunning("search");
     try {
       const started = await api(path, { cv_text: $("cv-text").value, ...body });
-      // Csak település volt megadva: a szerver a megyéjére keres (a Profession.hu településre nem szűr).
+      // Település megadva: a szerver a település megyéjére keres (a Profession.hu településre nem
+      // szűr), akkor is, ha előtte más megye volt kiválasztva. A választó ezt mutassa; ismeretlen
+      // településnél „Mindegy”.
       const region = $("filter-region");
-      if (web && started.region && !region.value && body.filters && body.filters.city) {
-        region.value = started.region;
-        const label = region.selectedOptions[0] ? region.selectedOptions[0].textContent : started.region;
-        $("keyword-note").textContent = `${body.filters.city}: a Profession.hu csak megyére tud szűrni, ezért itt keresek: ${label}; `
-          + `a(z) ${body.filters.city} helyszínű hirdetések kerülnek előre.`;
+      const city = body.filters && body.filters.city;
+      if (web && city && !body.url) {
+        if (started.city_unknown) {
+          region.value = "";
+          $("keyword-note").textContent = `„${city}” települést nem ismertem fel, ezért a megye: Mindegy, és településre sem szűrök. `
+            + "Ha elírás, javítsd, és keress újra.";
+        } else if (started.region) {
+          region.value = started.region;
+          const label = region.selectedOptions[0] ? region.selectedOptions[0].textContent : started.region;
+          $("keyword-note").textContent = `${city} → ${label}: a Profession.hu csak megyére tud szűrni, ezért ott keresek; `
+            + `a(z) ${city} helyszínű hirdetések kerülnek előre.`;
+        }
       }
       listen(started.run_id, buttons);
     } catch (error) {

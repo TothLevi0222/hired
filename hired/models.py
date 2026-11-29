@@ -80,6 +80,7 @@ class RegionGuess(BaseModel):
     """Egy település megyéje (Profession.hu-régióazonosító), vagy üres, ha nem ismert."""
 
     region: str
+    city: str = ""  # a település helyes neve (elírásnál a javított alak)
 
 
 class SearchKeyword(BaseModel):
