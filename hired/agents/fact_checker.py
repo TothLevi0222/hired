@@ -444,7 +444,11 @@ def restore_lines(tailored_cv: str, cv_text: str, items: list[RemovedItem]) -> s
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", re.UNICODE)
 # Telefonszám: „06…” vagy nemzetközi „+országkód…” alak, 7–13 további számjeggyel (szóköz, kötőjel,
 # perjel, pont, zárójel tagolással). Évszám, százalék, dátum ezért nem számít telefonszámnak.
-_PHONE = re.compile(r"(?<![\w+])(?:\+\s?\d{1,3}|06)(?:[\s\-/().]*\d){7,13}(?!\d)")
+# Pénzösszeg vagy arány („+1 500 000 000 Ft”, „+12%”) nem telefonszám (második Claude-os review).
+_PHONE = re.compile(
+    r"(?<![\w+])(?:\+\s?\d{1,3}|06)(?:[\s\-/().]*\d){7,13}(?!\d)"
+    r"(?!\s*(?:Ft|HUF|EUR|USD|forint|eur|doll|€|\$|%))"
+)
 # Link: webcím http(s)://, www. előtaggal vagy útvonallal (linkedin.com/in/…, github.com/…). A mondat
 # közbeni puszta domain („a profession.hu oldalán láttam”) nem elérhetőség, azt nem bántjuk. Csak
 # kisbetűs domain és ismert végződés: így a „Node.js”, „ASP.NET” nem számít linknek.

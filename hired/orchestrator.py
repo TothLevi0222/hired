@@ -15,7 +15,7 @@ from . import config
 from .agents import analyzer, browser_scout, critic, fact_checker, matcher, scout, writer
 from .browser import Browser, BrowserError
 from .llm import LLM, LLMError
-from .models import Claim, Draft, FactCheck, RemovedItem, Review, SearchFilters
+from .models import Claim, Draft, FactCheck, JobLead, RemovedItem, Review, SearchFilters
 from .sources import AlertSource, MailboxError, saved_posting
 
 # A demó „kitalált állítása”: az első olyan technológia, ami nincs az önéletrajzban.
@@ -116,38 +116,78 @@ async def discover_web(
     filters: SearchFilters | None = None,
     filters_text: str = "",
     url_for_keyword=None,
+    primary_keyword: str = "",
 ) -> None:
     """Állásfelderítés weboldalról: a böngészőügynök bejárja a találati oldalakat.
 
-    Ha nincs kezdőcím (a felhasználó keresőszót sem adott meg), a keresőszót az önéletrajzból
-    választjuk, és a url_for_keyword(keresőszó) adja a találati oldal címét.
+    Ha nincs kezdőcím (a felhasználó nem írt be saját keresőszót), a keresőszavakat az önéletrajzból
+    választjuk: a fő keresőszó (primary_keyword, ha a felület már kitöltötte) mellé legfeljebb két
+    rokon keresőszót, mert a Profession.hu pontos egyezést keres. Hogy ne lassuljon, ilyenkor
+    keresőszavanként kevesebb oldalt nézünk meg, összesen nagyjából annyit, mint egy keresőszóval.
     """
+    starts: list[tuple[str, str]] = []  # (keresőszó, kezdőcím)
     if start_url is None:
-        await run.emit("agent_start", agent="scout", detail="Keresőszó választása az önéletrajzból")
+        await run.emit("agent_start", agent="scout", detail="Keresőszavak választása az önéletrajzból")
         suggestion = await browser_scout.suggest_keyword(llm, cv_text)
-        if not suggestion.keyword:
+        keywords: list[str] = []
+        for keyword in [primary_keyword.strip() or suggestion.keyword, *suggestion.alternatives]:
+            if keyword and all(browser_scout.fold(keyword) != browser_scout.fold(k) for k in keywords):
+                keywords.append(keyword)
+        keywords = keywords[:3]
+        if not keywords:
             raise LLMError("Az önéletrajzból nem sikerült keresőszót választani – írj be egyet.")
-        await run.emit("keyword", keyword=suggestion.keyword, reason=suggestion.reason)
-        start_url = url_for_keyword(suggestion.keyword)
-    host = urlparse(start_url).netloc.removeprefix("www.")
+        await run.emit("keyword", keyword=keywords[0], alternatives=keywords[1:], reason=suggestion.reason)
+        starts = [(keyword, url_for_keyword(keyword)) for keyword in keywords]
+    else:
+        starts = [("", start_url)]
+    multi = len(starts) > 1
+    host = urlparse(starts[0][1]).netloc.removeprefix("www.")
     detail = f"Böngészés: {host} ({browser.name})" + (f" · szűrők: {filters_text}" if filters_text else "")
     await run.emit("agent_start", agent="scout", detail=detail)
 
+    pages_seen = 0
+    current_keyword = ""
+
     async def on_step(step: int, page, decision, new_jobs: int, skipped: int) -> None:
+        nonlocal pages_seen
+        pages_seen += 1
         await run.emit(
             "browser_step",
-            step=step,
+            # Több keresőszónál keresőszavanként számozunk („„számvitel” · 1. találati oldal”).
+            step=step if current_keyword else pages_seen,
             url=page.url,
             title=page.title,
             found=new_jobs,
             skipped=skipped,
             note=decision.note,
+            keyword=current_keyword,
         )
-        await run.emit("agent_start", agent="scout", detail=f"{step}. oldal: {new_jobs} új hirdetés")
+        label = f"„{current_keyword}”, " if current_keyword else ""
+        await run.emit("agent_start", agent="scout", detail=f"{label}{pages_seen}. oldal: {new_jobs} új hirdetés")
 
-    leads = await browser_scout.find_leads(
-        llm, browser, start_url, on_step=on_step, filters=filters
-    )
+    # Több keresőszónál keresőszavanként ennyi oldal (a szűrők miatti +2 oldal nélkül), hogy az
+    # összes megnyitott oldal ne nőjön a keresőszavak számával.
+    budget = config.BROWSER_MAX_PAGES + (2 if filters_text else 0)
+    per_keyword = max(1, budget // len(starts))
+    found: dict[str, JobLead] = {}
+    errors: list[Exception] = []
+    for keyword, url in starts:
+        current_keyword = keyword if multi else ""
+        try:
+            leads_here = await browser_scout.find_leads(
+                llm, browser, url, on_step=on_step, filters=filters,
+                **({"max_pages": per_keyword, "filter_bonus": False} if multi else {}),
+            )
+        except (BrowserError, LLMError) as exc:
+            if not multi:
+                raise
+            errors.append(exc)  # egy keresőszó hibája miatt a többit nem dobjuk el
+            continue
+        for lead in leads_here:
+            found.setdefault(lead.id, lead)
+    if not found and errors:
+        raise errors[0]
+    leads = list(found.values())[: config.BROWSER_MAX_JOBS * 2]
     await run.emit("agent_done", agent="scout", detail=f"{host}: {len(leads)} hirdetés")
     if not leads:
         await run.emit("recommendations", jobs=[], total=0)

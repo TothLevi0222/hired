@@ -88,6 +88,9 @@ class SearchKeyword(BaseModel):
 
     keyword: str
     reason: str = ""
+    # Legfeljebb két rokon keresőszó (szinonima, tágabb megnevezés): a Profession.hu pontos
+    # egyezést keres, egy szó eltérés is más találatokat ad.
+    alternatives: list[str] = []
 
 
 class BrowseStep(BaseModel):

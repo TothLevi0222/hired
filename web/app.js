@@ -327,7 +327,7 @@ async function selectJob(job, card) {
 function showBrowserStep(event) {
   const host = (() => { try { return new URL(event.url).hostname.replace(/^www\./, ""); } catch { return ""; } })();
   const item = el("li");
-  const page = el("span", "page", `${host || "oldal"} · ${event.step}. találati oldal`);
+  const page = el("span", "page", `${host || "oldal"} · ${event.keyword ? `„${event.keyword}” · ` : ""}${event.step}. találati oldal`);
   const link = el("a", "", "↗");
   link.href = safeHref(event.url);
   link.target = "_blank";
@@ -622,7 +622,10 @@ const HANDLERS = {
   keyword: (e) => {
     $("web-keyword").value = e.keyword;
     state.autoKeyword = e.keyword;
-    $("keyword-note").textContent = `Keresőszó az önéletrajzod alapján: „${e.keyword}”${e.reason ? ` – ${e.reason}` : ""} Átírhatod, és kereshetsz újra.`;
+    const others = (e.alternatives || []).map((k) => `„${k}”`).join(", ");
+    $("keyword-note").textContent = `Keresőszó az önéletrajzod alapján: „${e.keyword}”`
+      + (others ? `, és a rokon keresőszavak: ${others}` : "")
+      + `${e.reason ? ` – ${e.reason}` : "."} Ha saját keresőszót írsz be, pontosan arra keresek.`;
   },
   error: (e) => {
     if (state.runKind === "search") $("form-error").textContent = e.message;
@@ -1046,9 +1049,13 @@ async function init() {
     hours: $("filter-hours").value,
   });
   // Üres keresőszónál a szerver az önéletrajzból választ egyet (és visszaküldi, hogy látszódjon).
+  // Üres vagy az önéletrajzból magától kitöltött keresőszó: a szerver rokon keresőszavakkal is keres
+  // (a Profession.hu pontos egyezést keres). A kézzel beírt keresőszóra pontosan arra keres.
   const searchKeyword = () => {
     $("keyword-note").textContent = "";
-    discover("/api/discover/web", { keyword: $("web-keyword").value.trim(), filters: searchFilters() }, true);
+    const keyword = $("web-keyword").value.trim();
+    const auto = !keyword || keyword === state.autoKeyword;
+    discover("/api/discover/web", { keyword, auto_keyword: auto, filters: searchFilters() }, true);
   };
   const searchUrl = () => {
     const url = $("web-url").value.trim();

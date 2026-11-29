@@ -42,6 +42,11 @@ def test_guess_region_uses_model_for_unknown_towns():
     assert asyncio.run(browser_scout.guess_region(Llm(), "Zalakarosz")) == ""  # elírás: ismeretlen
     # A bővebb, de helyes bemenet nem elírás (a második Claude-os review közepes észrevétele).
     assert asyncio.run(browser_scout.guess_region(Llm(), "Szeged, Csongrád megye")) == "csongrad-csanad"
+    # Elírás csak az, ami hasonlít a helyes névre (harmadik review): városrész, megye elöl nem az.
+    assert browser_scout.is_misspelling("Bdapestt", "Budapest") and browser_scout.is_misspelling("Debrcen", "Debrecen")
+    assert not browser_scout.is_misspelling("Kőbánya", "Budapest")
+    assert not browser_scout.is_misspelling("Újpest", "Budapest")
+    assert not browser_scout.is_misspelling("Csongrád megye, Mindszent", "Mindszent")
     # Mock-tartalék nincs: modell nélkül kivétel, hogy a hívó a felhasználó választását hagyja meg.
     with pytest.raises(LLMError):
         asyncio.run(browser_scout.guess_region(MockLLM(), "Kukutyin"))

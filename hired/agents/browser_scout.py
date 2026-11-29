@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
+from difflib import SequenceMatcher
 from collections.abc import Awaitable, Callable
 from urllib.parse import urlparse
 
@@ -28,6 +29,10 @@ keresőszót, ezért neked kell egyet adnod a Profession.hu álláskeresőjéhez
   leginkább való hirdetések jönnek: a pozíció vagy szakma neve, szükség esetén szinttel
   (pl. „junior python fejlesztő”, „intenzív ápoló”, „mérlegképes könyvelő”). Ne legyen benne
   helyszín, cégnév vagy személynév.
+- alternatives: legfeljebb két további, rokon keresőszó ugyanerre a profilra (szinonima,
+  tágabb vagy más szóhasználatú megnevezés, pl. „python backend fejlesztő”, „junior szoftverfejlesztő”),
+  mert az álláskereső pontos egyezést keres, és egy szó eltérés is más hirdetéseket ad. Ugyanazok a
+  szabályok, mint a keyword-nél; ne ismételd a keyword-öt.
 - reason: egy rövid magyar mondat, miért ezt választottad."""
 
 LIST_SYSTEM = """\
@@ -119,6 +124,19 @@ a city a helyes alak legyen. Ha nem magyarországi település, vagy nem tudod b
 üres szöveg legyen."""
 
 
+def is_misspelling(typed: str, canonical: str) -> bool:
+    """Elírás-e a beírt településnév a modell által adott helyes névhez képest.
+
+    Nem elírás, ha a helyes név önálló szóként benne van a beírtban („Szeged, Csongrád megye”,
+    „Csongrád megye, Mindszent”), vagy ha a beírt név egészen más (városrész: „Kőbánya” → Budapest).
+    Elírás, ha a kettő nagyon hasonlít, de nem egyezik („Bdapestt”, „Zalakarosz”).
+    """
+    typed_f, canonical_f = fold(typed), fold(canonical)
+    if re.search(r"(?<![^\W\d_])" + re.escape(canonical_f) + r"(?![^\W\d_])", typed_f):
+        return False
+    return SequenceMatcher(None, typed_f, canonical_f).ratio() >= 0.8
+
+
 async def guess_region(llm: LLM, city: str) -> str:
     """A település megyéjének Profession.hu-azonosítója (pl. „Nagykanizsa” → "zala"), vagy "", ha
     a modell szerint nincs ilyen település (elírás).
@@ -139,9 +157,7 @@ async def guess_region(llm: LLM, city: str) -> str:
     region = result.region.strip().lower()
     # Elírt név („Bdapestt”): a modell kitalálná, mire gondolt, de akkor a településszűrő minden
     # hirdetést kidobna – ezért ilyenkor ismeretlennek vesszük (a felület „Mindegy”-et mutat).
-    # A bővebb, de helyes bemenet („Szeged, Csongrád megye”) nem elírás: a helyes névvel kezdődik,
-    # és utána nem betű jön. („Zalakarosz” viszont elírás.)
-    if result.city.strip() and not re.match(re.escape(fold(result.city)) + r"(?![^\W\d_])", fold(city)):
+    if result.city.strip() and is_misspelling(city, result.city):
         return ""
     return region if region in PROFESSION_REGIONS else ""
 
@@ -166,7 +182,17 @@ async def suggest_keyword(llm: LLM, cv_text: str) -> SearchKeyword:
         schema=SearchKeyword,
         effort="low",
     )
-    result.keyword = " ".join(result.keyword.replace("/", " ").split())[:80]
+    clean = lambda text: " ".join(text.replace("/", " ").split())[:80]  # noqa: E731
+    result.keyword = clean(result.keyword)
+    seen = {fold(result.keyword)}
+    alternatives = []
+    for alternative in result.alternatives[:4]:
+        alternative = clean(alternative)
+        # Egy gyenge modell mondatot is adhat keresőszó helyett (főpróba): csak 1–4 szavas mehet.
+        if alternative and len(alternative.split()) <= 4 and fold(alternative) not in seen:
+            seen.add(fold(alternative))
+            alternatives.append(alternative)
+    result.alternatives = alternatives[:2]
     return result
 
 
@@ -184,6 +210,7 @@ async def find_leads(
     max_jobs: int | None = None,
     filters: SearchFilters | None = None,
     filters_text: str = "",
+    filter_bonus: bool = True,
 ) -> list[JobLead]:
     """Bejárja a találati oldal(ak)at a kezdőcímtől, és visszaadja a talált hirdetéseket.
 
@@ -194,7 +221,7 @@ async def find_leads(
     filters_text = filters_text or filters.describe(PROFESSION_REGIONS.get(filters.region, ("", 0))[0])
     max_pages = max_pages or config.BROWSER_MAX_PAGES
     if filters_text:
-        max_pages += 2  # a szűrés miatt oldalanként kevesebb hirdetés marad
+        max_pages += 2 if filter_bonus else 0  # a szűrés miatt oldalanként kevesebb hirdetés marad
     max_jobs = max_jobs or config.BROWSER_MAX_JOBS
     leads: dict[str, JobLead] = {}
     visited: set[str] = set()

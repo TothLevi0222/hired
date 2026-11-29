@@ -483,8 +483,9 @@ def test_invented_contacts_are_removed_by_code():
     assert invented == ["+44 20 7946 0958", "https://example.com"]
     assert strip_contacts(line, invented) == "Elérhetőség: szabo.lili@example.com\n"
 
-    # Évszám, dátum, százalék nem telefonszám.
+    # Évszám, dátum, százalék, pénzösszeg nem telefonszám („+1 500 000 000 Ft”: harmadik review).
     assert invented_contacts("2019–2021 · 06/2019 · +20% forgalom · 1 200 000 Ft\n", source) == []
+    assert invented_contacts("+1 500 000 000 Ft éves forgalom · +12 500 000 HUF · +12 345 678%\n", source) == []
 
 
 def test_pipeline_drops_invented_phone_even_if_the_model_misses_it():

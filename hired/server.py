@@ -104,6 +104,9 @@ class DiscoverWebRequest(BaseModel):
     # Vagy egy kezdő webcím (találati oldal, karrieroldal), vagy egy Profession.hu-kulcsszó.
     url: str = Field("", max_length=MAX_TEXT)
     keyword: str = Field("", max_length=MAX_TEXT)
+    # A keresőszót a felület az önéletrajzból töltötte ki (a felhasználó nem írt be sajátot): ilyenkor
+    # a fő keresőszó mellé rokon keresőszavakkal is keresünk.
+    auto_keyword: bool = False
     filters: SearchFilters = SearchFilters()
 
 
@@ -410,7 +413,7 @@ async def discover_web(request: DiscoverWebRequest) -> dict:
         start_url = request.url.strip()
         if "://" not in start_url:
             start_url = "https://" + start_url
-    elif request.keyword.strip():
+    elif request.keyword.strip() and not request.auto_keyword:
         start_url = profession_search_url(request.keyword, filters)
     # Se cím, se keresőszó: a keresőszót az önéletrajzból választja az ügynök (a futás része,
     # hogy látszódjon és megszakítható legyen). A Profession.hu-cím mindig átmegy a check_url-en.
@@ -432,6 +435,7 @@ async def discover_web(request: DiscoverWebRequest) -> dict:
         orchestrator.discover_web(
             run, llm, browser, start_url, cv_text, agent_filters, filters_text,
             url_for_keyword=lambda keyword: profession_search_url(keyword, filters),
+            primary_keyword=request.keyword if request.auto_keyword else "",
         ),
     )
     # region: a ténylegesen használt megye (ha a településből találtuk ki, a felület kiírja).

@@ -236,6 +236,42 @@ def test_api_discover_web_without_keyword_uses_cv(client):
     assert keyword["keyword"] == "villanyszerelő"
     assert any("bacs-kiskun" in event.get("url", "") for event in events) or events[-1]["type"] == "error"
 
+    # Tesztelői kérés: a magától kitöltött (nem kézzel beírt) keresőszó mellé rokon keresőszavakkal
+    # is keres, keresőszavanként kevesebb oldallal; a duplák (kis-nagybetű) kiesnek.
+    from hired.models import SearchKeyword
+
+    class WithAlternatives(MockLLM):
+        async def structured(self, *, agent, system, inputs, schema, effort="medium"):
+            if agent == "keyword":
+                return SearchKeyword(keyword="x", alternatives=[
+                    "python backend", "PYTHON BACKEND", "egy nagyon hosszú mondat keresőszó helyett", "python",
+                ])
+            return await super().structured(agent=agent, system=system, inputs=inputs, schema=schema, effort=effort)
+
+    urls = {
+        "python fejlesztő": f"{BASE}/allasok/1,0,0,python",
+        "python backend": f"{BASE}/allasok/2,0,0,python",
+        "python": f"{BASE}/allasok/1,0,0,python",  # ugyanaz az oldal: a hirdetések nem duplázódnak
+    }
+
+    async def scenario():
+        run = orchestrator.Run()
+        orchestrator.start(run, orchestrator.discover_web(
+            run, WithAlternatives(), FakeBrowser(PAGES), None, "CV",
+            url_for_keyword=urls.get, primary_keyword="python fejlesztő",
+        ))
+        return [event async for event in run.stream()]
+
+    events = asyncio.run(scenario())
+    keyword = next(event for event in events if event["type"] == "keyword")
+    assert keyword["keyword"] == "python fejlesztő" and keyword["alternatives"] == ["python backend", "python"]
+    steps = [event for event in events if event["type"] == "browser_step"]
+    assert [(step["keyword"], step["step"]) for step in steps] == [
+        ("python fejlesztő", 1), ("python backend", 1), ("python", 1),
+    ]
+    jobs = next(event for event in events if event["type"] == "recommendations")
+    assert jobs["total"] >= 4 and len({job["url"] for job in jobs["jobs"]}) == len(jobs["jobs"])
+
 
 def test_api_cv_keyword_suggestion(client):
     cv = "# Nagy Ádám\n\nVillamosmérnök · Miskolc · nagy@example.com\n"
