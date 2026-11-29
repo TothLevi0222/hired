@@ -4,6 +4,9 @@ rem Az ablakot hagyd nyitva, amig hasznalod; bezarasa leallitja a szervert.
 title HIRED
 cd /d "%~dp0"
 
+rem Asztali "HIRED" ikon: ha meg nincs (vagy elavult helyre mutat), letrehozzuk. Hiba eseten csendben kihagyja.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0asztali_ikon.ps1" -Quiet
+
 
 rem OmniRoute (AI-gateway): csak akkor kell, ha a .env-ben be van allitva (OMNIROUTE_BASE_URL).
 rem A gep ujrainditasa utan nem fut, ezert ha nem figyel a portja, kulon (kis meretu) ablakban

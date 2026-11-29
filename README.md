@@ -40,7 +40,7 @@ A `.env` fájl (benne a kulcsokkal) **nem kerül fel a GitHubra**, ezért egy fr
 2. **Éles mód – a két lehetőség közül egy:**
    - **OmniRoute (ingyenes szolgáltatókkal is működik):** `npm install -g omniroute`, majd `omniroute serve`, a megnyíló felületen (<http://localhost:20128>) a szolgáltatók bekötése és egy API-kulcs létrehozása. A `.env`-be (minta: `.env.example`): `OMNIROUTE_BASE_URL=http://localhost:20128/v1`, `OMNIROUTE_API_KEY=…`, `OMNIROUTE_MODEL=auto/claude-sonnet`.
    - **Közvetlenül Claude:** `ANTHROPIC_API_KEY=…` a `.env`-be – ehhez nem kell OmniRoute.
-3. **Indítás Windowson:** `start_hired.bat` (érdemes asztali parancsikont csinálni rá, ikon: `web/assets/hired.ico`). Az indító:
+3. **Indítás Windowson:** `start_hired.bat`. Az első indításkor magától létrehoz egy **HIRED** ikont az asztalon (a HIRED saját ikonjával), utána onnan is indítható. Ha az ikon hiányzik vagy elavult, az `asztali_ikon.bat` újra elkészíti. Az indító:
    - ha a `.env` az OmniRoute-ot használja és az nem fut, elindítja egy külön „OmniRoute” ablakban, és megvárja (ha nincs telepítve, ezt kiírja, és elmondja, mi a teendő);
    - elindítja a HIRED-et, és a felületet címsor nélküli, külön alkalmazásablakban nyitja meg (Edge vagy Chrome `--app` módja, `open_hired.ps1`; ha egyik sincs, a sima böngészőben); a HIRED induláskor „bemelegíti” az OmniRoute-ot, mert annak az indulás utáni első kérése kb. egy percig beragad.
 
