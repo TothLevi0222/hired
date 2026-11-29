@@ -433,3 +433,65 @@ def restore_lines(tailored_cv: str, cv_text: str, items: list[RemovedItem]) -> s
                 end = i
         lines.insert(end + 1, new_line)
     return "\n".join(lines) + "\n"
+
+
+# --- kódszintű őr: kitalált elérhetőség (telefonszám, e-mail, link) -------------
+# Valós eset (data/omniroute_proba_eredmeny.md): az író kicserélte a telefonszámot, és kitalált
+# egy LinkedIn-címet. A modell tényellenőre ezt nem mindig veszi észre, ezért a kód is ellenőrzi:
+# az anyagban csak olyan elérhetőség maradhat, ami az eredetiben (önéletrajz, projektek, saját
+# levél, hirdetés) is szerepel.
+
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", re.UNICODE)
+_PHONE = re.compile(r"(?<![\w+])(?:\+\s?\d{2}|06)[\s\-/()]*\d{1,2}[\s\-/()]*\d{3}[\s\-]*\d{3,4}(?!\d)")
+# Csak kisbetűs domain és ismert végződés: így a „Node.js”, „ASP.NET” nem számít linknek.
+_LINK = re.compile(
+    r"(?<![\w@.-])(?:https?://)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:hu|com|io|dev|net|org|eu|me|app|co|info)"
+    r"(?:/[^\s)\]·,;|]*)?(?![\w-])"
+)
+
+
+def _contact_key(kind: str, token: str) -> str:
+    if kind == "phone":
+        digits = re.sub(r"\D", "", token)
+        return "36" + digits[2:] if digits.startswith("06") else digits
+    if kind == "link":
+        token = re.sub(r"^(https?://)?(www\.)?", "", token.lower())
+        return token.rstrip("/.")
+    return token.lower().rstrip(".")
+
+
+def contacts(text: str) -> list[tuple[str, str]]:
+    """Az elérhetőségek (fajta, eredeti alak) a szövegben: e-mail, telefonszám, link."""
+    found = [("email", match.group()) for match in _EMAIL.finditer(text)]
+    without_emails = _EMAIL.sub(" ", text)
+    found += [("phone", match.group().strip()) for match in _PHONE.finditer(without_emails)]
+    found += [("link", match.group().rstrip(".")) for match in _LINK.finditer(without_emails)]
+    return found
+
+
+def invented_contacts(text: str, source: str) -> list[str]:
+    """Az eredetiben nem szereplő elérhetőségek a szövegben (eredeti alakjukban)."""
+    known = {_contact_key(kind, token) for kind, token in contacts(source)}
+    return list(dict.fromkeys(token for kind, token in contacts(text) if _contact_key(kind, token) not in known))
+
+
+_LEFTOVER = re.compile(r"^[\s\-*•#]*[\w .()-]{0,30}:?\s*$", re.UNICODE)
+
+
+def strip_contacts(text: str, tokens: list[str]) -> str:
+    """A megadott elérhetőségeket kiveszi a szövegből; az üresen maradt sort („Telefonszám:”) is."""
+    if not tokens:
+        return text
+    out = []
+    for line in text.splitlines():
+        if not any(token in line for token in tokens):
+            out.append(line)
+            continue
+        for token in tokens:
+            line = line.replace(token, "")
+        line = re.sub(r"\s*([·|,])\s*(?=[·|,]|$)", "", line)  # elárvult elválasztók
+        line = re.sub(r"(^[\s\-*•]*)[·|,]\s*", r"\1", line).rstrip()
+        if not line.strip() or (_LEFTOVER.match(line) and line.rstrip().endswith(":")):
+            continue
+        out.append(line)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")

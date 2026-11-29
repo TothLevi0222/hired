@@ -424,3 +424,61 @@ def test_fact_check_replacements_edit_only_the_flagged_parts():
         Claim(text="Nem szó szerinti idézet", where="cv", reason="x"),
     ]
     assert _replace_claims(text, claims) == "# CV\n\n- SQL and Python.\n- Angol C1  \nVége\n"
+
+
+# --- kitalált elérhetőség (a review találta) ---------------------------------
+
+def test_invented_contacts_are_removed_by_code():
+    """Valós eset (data/omniroute_proba_eredmeny.md): az író kicserélte a telefonszámot, és kitalált
+    egy LinkedIn-címet. Az eredetiben szereplő elérhetőség más írásmóddal is maradhat."""
+    from hired.agents.fact_checker import invented_contacts, strip_contacts
+
+    source = (config.DATA_DIR / "cv_palyakezdo.md").read_text(encoding="utf-8")
+    draft = (
+        "# Szabó Lili\n"
+        "Budapest · szabo.lili@example.com · +36 30 555 0011 · github.com/szabolili-demo\n"
+        "## Elérhetőség\n"
+        "- Telefonszám: +36 20 123 4567\n"
+        "- LinkedIn: linkedin.com/in/szabolili-demo\n"
+        "- Python, Node.js, ASP.NET, Django\n"
+        "Hívjon: 06 30 555 0011 vagy https://github.com/szabolili-demo/\n"
+    )
+    invented = invented_contacts(draft, source)
+    assert invented == ["+36 20 123 4567", "linkedin.com/in/szabolili-demo"]
+    cleaned = strip_contacts(draft, invented)
+    assert "123 4567" not in cleaned and "linkedin" not in cleaned and "Telefonszám" not in cleaned
+    assert "+36 30 555 0011" in cleaned and "06 30 555 0011" in cleaned and "Node.js, ASP.NET" in cleaned
+
+
+def test_pipeline_drops_invented_phone_even_if_the_model_misses_it():
+    import asyncio
+
+    from hired import orchestrator
+    from hired.mock_llm import MockLLM
+    from hired.sources import saved_posting
+
+    class InventsPhone:
+        mode, model = "test", "test"
+
+        def __init__(self):
+            self.mock = MockLLM()
+
+        async def structured(self, *, agent, system, inputs, schema, effort="medium"):
+            result = await self.mock.structured(agent=agent, system=system, inputs=inputs, schema=schema, effort=effort)
+            if agent == "writer":
+                result.cv_markdown += "\n- Telefon: +36 70 999 8877\n"
+                result.cover_letter_markdown += "\nElérhetőségem: kamu.cim@pelda.hu\n"
+            return result
+
+    async def go():
+        run = orchestrator.Run()
+        orchestrator.start(run, orchestrator.apply(
+            run, InventsPhone(), cv_text=(config.DATA_DIR / "cv_palyakezdo.md").read_text(encoding="utf-8"),
+            projects="", posting_text=saved_posting("4000000001"),
+        ))
+        return [event async for event in run.stream()]
+
+    events = asyncio.run(go())
+    result = next(event for event in events if event["type"] == "result")
+    assert "999 8877" not in result["cv_markdown"]
+    assert "kamu.cim@pelda.hu" not in result["cover_letter_markdown"]

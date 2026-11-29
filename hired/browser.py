@@ -294,9 +294,20 @@ class PlaywrightBrowser:
 
     name = "Chromium (Playwright)"
 
+    def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        self._transport = transport  # tesztekhez
+
     async def open(self, url: str) -> PageSnapshot:
         url = check_url(url)
-        async with httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, follow_redirects=True) as client:
+        # A robots.txt kérése is ugyanazt az ellenőrzést kapja, mint a HttpBrowser kérései: az
+        # átirányítás minden lépése nyilvános címre menjen (különben vak SSRF – a review találta).
+        async with httpx.AsyncClient(
+            headers={"User-Agent": USER_AGENT},
+            follow_redirects=True,
+            max_redirects=5,
+            transport=self._transport,
+            event_hooks={"request": [_check_request]},
+        ) as client:
             if not await robots_allows(url, client):
                 raise BrowserError(f"Az oldal robots.txt-je nem engedi az automatikus megnyitást: {url}")
         final_url, html = await asyncio.to_thread(self._render_in_thread, url)

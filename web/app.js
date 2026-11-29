@@ -707,6 +707,10 @@ function showMode(config) {
   badge.title = `Ügynökök: ${config.mode} · böngésző: ${config.browser}`
     + (config.fallback ? " · hibánál mock tartalék" : "");
   badge.classList.toggle("mock", config.mode === "mock");
+  // Adatvédelem: élő módban az önéletrajz (és a hirdetés, a levél) a modellszolgáltatóhoz kerül.
+  $("privacy-note").textContent = config.mode === "mock"
+    ? "Adatvédelem: mock módban az önéletrajzod nem hagyja el ezt a gépet."
+    : `Adatvédelem: élő módban az önéletrajzod, a projektjeid, a saját leveled és a hirdetés feldolgozásra a modellszolgáltatóhoz kerül (${config.provider || config.mode}). Ne tegyél bele olyat, amit nem adnál ki harmadik félnek.`;
 }
 
 // Bárki a saját kulcsát adhatja meg: a szerver kipróbálja (ugyanaz a próba, mint a

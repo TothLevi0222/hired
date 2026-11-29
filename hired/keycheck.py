@@ -20,6 +20,7 @@ import argparse
 import asyncio
 import contextvars
 import getpass
+import re
 import shutil
 import sys
 import time
@@ -193,6 +194,9 @@ def write_env(values: dict[str, str], env_path: Path) -> Path | None:
     Egy kulcs többször is szerepelhet (pl. egy próbához hozzáírt HIRED_LLM=mock sor): a python-dotenv
     az utolsót veszi, ezért az elsőt átírjuk, a többit kikommentezzük.
     """
+    # Sortörés (vagy más vezérlőkarakter) egy értékben új sort csempészhetne a .env-be (pl. a
+    # postafiók-mezőkből egy HIRED_LLM=... sort): kiszűrjük.
+    values = {name: re.sub(r"[\x00-\x1f\x7f]", "", value) for name, value in values.items()}
     backup = None
     lines: list[str] = []
     if env_path.exists():

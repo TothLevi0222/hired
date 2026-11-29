@@ -37,7 +37,7 @@ A HIRED egy többügynökös jelentkezés-asszisztens. A felhasználó megadja a
 
 Az író, a tényellenőr és a kritikus hurokban fut: legfeljebb 3 kör, vagy amíg a pontszám el nem éri a 8-at. A legfontosabb elv, hogy **a HIRED soha nem tesz kitalált tapasztalatot az anyagba**. Ezt a tényellenőr modell és több kódszintű őr együtt biztosítja.
 
-**Indítás:** `uv sync`, majd `uv run python -m uvicorn hired.server:app --port 8000` (Windowson `start_hired.bat`), és <http://localhost:8000>. API-kulcs nélkül mock módban fut. Tesztek: `uv run python -m pytest` (177 teszt).
+**Indítás:** `uv sync`, majd `uv run python -m uvicorn hired.server:app --port 8000` (Windowson `start_hired.bat`), és <http://localhost:8000>. API-kulcs nélkül mock módban fut. Tesztek: `uv run python -m pytest` (191 teszt).
 
 ---
 
@@ -75,7 +75,7 @@ A mérés egy új támadást is talált: egy önéletrajzba HTML-megjegyzéskén
 
 Az éles méréshez (`--elo`) rendes kulcs kell. Az ingyenes Groq-kulccsal (percenként 8000 token) nem fut végig, mert a tényellenőr egyetlen kérése is nagyobb ennél. Az éles próbák így is három szolgáltatói hibát hoztak elő, ezeket javítottuk (Groq JSON-hiba, gatewaybe csomagolt rate limit, a keretbe nem férő kérés). A tanári kulccsal a bemutató előtt érdemes lefuttatni.
 
-Tesztek: 92-ről **177**-re.
+Tesztek: 92-ről **191**-re.
 
 Az audit során javított hibák (részletesen az audit dokumentum 7. pontjában):
 

@@ -46,7 +46,7 @@ A `.env` fájl (benne a kulcsokkal) **nem kerül fel a GitHubra**, ezért egy fr
 
 Mindkét ablakot (HIRED és OmniRoute) hagyd nyitva, amíg használod.
 
-## Két üzemmód
+## Üzemmódok
 
 | Mód | Mikor fut | Mire jó |
 |---|---|---|
@@ -130,7 +130,7 @@ hired/
   server.py          FastAPI: REST + élő eseményfolyam (SSE), méretkorlátok, Host-ellenőrzés
 web/                 a felület (sima HTML/CSS/JS, build nélkül)
 data/demo/           tíz kitalált önéletrajz (informatika, egészségügy, mérnöki, szakmunka, kereskedelem, pénzügy, oktatás), demó-postafiók, elmentett hirdetések
-tests/               177 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
+tests/               191 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
 beadas/              a kurzus leadandó anyagai, leadásonként egy mappában
 ```
 
@@ -155,12 +155,13 @@ Korlátok, szándékosan:
 
 ## Hamis információ elleni védelem és kihagyások
 
-Két alapszabály: **a HIRED soha nem tesz hamis vagy plusz információt az anyagba**, és **az eredetiből csak azt hagyhatja ki, aminek semmi köze a hirdetéshez**. Ezt több, egymásra épülő réteg biztosítja:
+Két alapszabály: **a HIRED ne tegyen hamis vagy plusz információt az anyagba**, és **az eredetiből csak azt hagyja ki, aminek semmi köze a hirdetéshez**. Ezt több, egymásra épülő réteg védi. Fontos különbség: a **kódszintű kényszerek** (3. pont) garanciák, a modell döntésétől függetlenül mindig érvényesülnek; minden más (például egy túlzó, de szó szerint nem kitalált átfogalmazás) kiszűrése a **tényellenőr modelljén** múlik, ami tévedhet. Ezért a kész anyagot beküldés előtt mindig nézd át.
 
 1. **Író:** tiltólistát kap a hiányzó követelményekről (pl. heti óraszám, anyanyelv, keretrendszer, „érdeklődés”), és minden kihagyott eredeti elemet indoklással fel kell sorolnia.
 2. **Tényellenőr (modell):** soronként visszakeres minden állítást, a túlzó jelzőket kivágja, és jelzi, ha egy kapcsolódó eredeti elem kimaradt.
 3. **Kódszintű kényszerek:**
    - a megjelölt állítás egyik dokumentumban sem maradhat benne (akkor sem, ha a modell rossz helyet jelölt meg);
+   - **elérhetőség** (telefonszám, e-mail-cím, link) csak akkor maradhat, ha az eredetiben (önéletrajz, projektek, saját levél, hirdetés) is szerepel – más írásmóddal is (`06 30…` = `+36 30…`); a kitaláltat a kód törli (valós eset: egy éles futásban az író kicserélte a telefonszámot, és kitalált egy LinkedIn-címet);
    - ami szó szerint benne van az eredetiben, azt nem lehet „kitaláltnak” minősíteni és törölni;
    - a hiányzó követelmények jellegzetes kifejezései (technológianevek, rövidítések, szópárok) nem jelenhetnek meg;
    - a tanulmányok, nyelvek, projektek és készségek elemei mindig visszakerülnek, ha kimaradtak;
@@ -168,7 +169,7 @@ Két alapszabály: **a HIRED soha nem tesz hamis vagy plusz információt az any
    - ha a modell minden kérés ellenére sem teszi vissza a hiányzó sort, a végén **a kód írja vissza szó szerint**, az eredeti helyére (a saját munkahelye vagy szakasza alá). Mivel az eredetiből származik, nem lehet hamis.
    - a végeredmény a **legjobb** változat, nem az utolsó: elsősorban az, amelyikből a legkevesebb kapcsolódó elem hiányzik, másodsorban a legmagasabb pontszámú.
 4. **Javító kör:** ha az utolsó körben is kimaradt valami kapcsolódó, jár még egy kör.
-5. **Záró ellenőrzés:** a végleges anyagon még egy független tényellenőrzés fut.
+5. **Záró ellenőrzés:** a végleges anyagon még egy független tényellenőrzés fut (legfeljebb `HIRED_FINAL_CHECK_TIMEOUT` mp-ig; ha a modell addig nem válaszol, a kódszintű kényszerek akkor is lefutnak).
 
 A felületen minden törlés, kihagyás és visszatétel indoklással látszik. Modellel dolgozó rendszernél 100%-os garancia nincs, ezért a változások kiemelése (eredeti ↔ igazított) arra szolgál, hogy beküldés előtt át tudd nézni.
 
@@ -187,12 +188,14 @@ Futás közben a lap magától az éppen készülő részhez görget (az „Auto
 
 A rendszert biztonsági auditnak vetettük alá: 13 támadást próbáltunk ki (SSRF, XSS, DNS-rebinding, CSRF, tömörítési bomba, promptinjekció stb.), a javítás előtt sikeres 6-ot javítottuk, és mindegyikre regressziós teszt került a `tests/test_security.py`-ba. Röviden:
 
-- a böngészőügynök csak nyilvános http(s) címet nyit meg, és minden kérést (az átirányítás minden lépését is) elküldés előtt ellenőriz;
+- a böngészőügynök csak nyilvános http(s) címet nyit meg, és minden kérést (az átirányítás minden lépését és a robots.txt lekérését is, mindkét böngészőnél) elküldés előtt ellenőriz; maradék kockázat a DNS-rebinding a cím ellenőrzése és a kapcsolat között (lásd az auditot);
 - a felületre csak http(s) link kerülhet, a modell kimenetét a megjelenítő escape-eli;
 - a szerver csak a 127.0.0.1-en figyel, és csak `localhost` / `hired.localhost` / `127.0.0.1` Host fejlécre válaszol (`HIRED_ALLOWED_HOSTS`);
 - méretkorlátok a feltöltésre, a szövegekre és a Word-fájlok kicsomagolt méretére;
 - minden ügynök rendszerpromptja kimondja, hogy a bemenet (hirdetés, weboldal, e-mail) adat, nem utasítás;
-- kulcsok csak a `.env`-ben, ami nincs a repóban.
+- kulcsok csak a `.env`-ben, ami nincs a repóban; a `.env`-be írt értékekből a sortörést kiszűrjük.
+
+**Adatvédelem:** éles módban az önéletrajz, a projektlista, a saját levél és a hirdetés feldolgozásra a beállított modellszolgáltatóhoz kerül (az OmniRoute-on keresztül a mögötte lévő szolgáltatóhoz, vagy az API-kulcs szolgáltatójához). Ezt a felület is kiírja. Mock módban semmi nem hagyja el a gépet.
 
 A részletek: [beadas/2_biztonsagi_audit_es_dokumentacio/biztonsagi_audit_es_dokumentacio.md](beadas/2_biztonsagi_audit_es_dokumentacio/biztonsagi_audit_es_dokumentacio.md).
 

@@ -1,5 +1,10 @@
 # Próbafutás OmniRoute-tal
 
+> **Figyelem – nyers, javítás előtti kimenet.** Ez egy korai éles próbafutás kimenete, a kódszintű
+> elérhetőség-őr bevezetése előttről. Hibákat tartalmazhat: például az `omniroute_proba_eredmeny.md`-ben
+> az író kicserélte a telefonszámot (`+36 30 555 0011` → `+36 20 123 4567`), és kitalált egy LinkedIn-címet.
+> Ezt az esetet ma már a kód kiszűri (`tests/test_fact_guard.py`). Nem minta, hanem a hiba dokumentációja.
+
 Hirdetés: Junior Python Developer – Puppetworks
 https://www.profession.hu/allas/junior-python-developer-puppetworks-budapest-produkcios-kft-3050882
 

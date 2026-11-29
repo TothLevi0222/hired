@@ -98,7 +98,7 @@ A támadásokat 2026. november 24-én futtattuk. A rendszer helyi példányán, 
 
 | # | Hiba | Súlyosság | Javítás | Fájl |
 |---|---|---|---|---|
-| H1 | Vak SSRF átirányításon keresztül | magas | httpx-kéréshook: minden kérés (átirányítási lépés, robots.txt) elküldés előtt ellenőrizve; legfeljebb 5 átirányítás; Playwrightban `page.route` szűrő | `hired/browser.py` |
+| H1 | Vak SSRF átirányításon keresztül | magas | httpx-kéréshook: minden kérés (átirányítási lépés, robots.txt) elküldés előtt ellenőrizve; legfeljebb 5 átirányítás; Playwrightban `page.route` szűrő. **Utólag (2026. 11. 29.):** a Playwright-ág robots.txt-kérése kimaradt a hookból – lásd H9 | `hired/browser.py` |
 | H2 | XSS `javascript:` linkkel | magas | szerveroldalon csak http(s) link marad; a felület `safeHref()` függvénye minden más linket `#`-re cserél | `hired/agents/scout.py`, `web/app.js` |
 | H3 | DNS-rebinding a helyi szerver ellen | közepes | `TrustedHostMiddleware`, csak `localhost`, `hired.localhost`, `127.0.0.1`, `[::1]` (állítható: `HIRED_ALLOWED_HOSTS`) | `hired/server.py`, `hired/config.py` |
 | H4 | Korlátlan bemenetméret | közepes | Pydantic `max_length` minden szövegmezőn és a feltöltésen | `hired/server.py` |
@@ -106,6 +106,9 @@ A támadásokat 2026. november 24-én futtattuk. A rendszer helyi példányán, 
 | H6 | Korlátlanul növő futásnapló | alacsony | legfeljebb 200 futás, a legrégebbi befejezetteket elfelejti | `hired/server.py` |
 | H7 | Hiányos promptinjekció elleni szabály | közepes | központi `DATA_RULE` minden ügynök rendszerpromptjában, mindkét LLM-háttérnél | `hired/llm.py` |
 | H8 | A tényellenőr túl hosszú válasza (`max_tokens`) – a futás megszakadt | közepes (rendelkezésre állás) | a tényellenőr csak a cseréket küldi vissza, a cserét a kód végzi | `hired/agents/fact_checker.py`, `hired/orchestrator.py` |
+| H9 | Vak SSRF a Playwright-ág robots.txt-kérésén keresztül (a H1 javításából kimaradt; a 2026. 11. 29-i AI-review találta) | magas | a robots.txt-kérés is megkapja a `_check_request` hookot; regressziós teszt: S1b | `hired/browser.py`, `tests/test_security.py` |
+| H10 | Kitalált elérhetőség az anyagban (valós éles futás: kicserélt telefonszám, kitalált LinkedIn-cím) | közepes | kódszintű őr: telefonszám, e-mail és link csak akkor maradhat, ha az eredetiben is szerepel | `hired/agents/fact_checker.py`, `hired/orchestrator.py`, `tests/test_fact_guard.py` |
+| H11 | Sortörés-injekció a `.env`-be (a postafiók- és kulcsmezőkből) | alacsony | a `.env`-be írt értékekből a vezérlőkaraktereket kiszűrjük | `hired/keycheck.py` |
 
 ## 8. Maradó kockázatok
 

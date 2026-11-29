@@ -225,6 +225,7 @@ textarea:focus { outline: none; border-color: var(--accent); background: #fff; }
 .browser-log .found b { color: var(--good); }
 .job .pill.remote { margin-left: 6px; background: var(--accent-soft); color: var(--accent); font-size: 11px; vertical-align: middle; }
 .posting-label { margin-top: 14px; }
+.hint.privacy { margin-top: 6px; font-size: 12px; }
 .job .meta a { color: var(--accent); }
 .job .meta .warn { color: #b45309; }
 

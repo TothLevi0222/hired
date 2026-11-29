@@ -238,7 +238,9 @@ def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip(" -*•").lower()
 
 
-async def _verify(llm: LLM, draft: Draft, cv_text: str, projects: str, analysis, table) -> FactCheck:
+async def _verify(
+    llm: LLM, draft: Draft, cv_text: str, projects: str, analysis, table, posting: str = ""
+) -> FactCheck:
     """Tényellenőrzés + kódszintű kényszerek; a tervezetet helyben tisztítja.
 
     Visszaadja az ítéletet, amiben az unsupported már a ténylegesen törölt állításokat tartalmazza.
@@ -259,20 +261,32 @@ async def _verify(llm: LLM, draft: Draft, cv_text: str, projects: str, analysis,
         if leftover:
             draft.cv_markdown = _drop_lines(draft.cv_markdown, leftover)
             draft.cover_letter_markdown = _drop_lines(draft.cover_letter_markdown, leftover)
-    verdict.unsupported.extend(_code_guard(draft, cv_text, projects, analysis, table))
+    verdict.unsupported.extend(_code_guard(draft, cv_text, projects, analysis, table, posting))
     return verdict
 
 
-def _code_guard(draft: Draft, cv_text: str, projects: str, analysis, table) -> list[Claim]:
-    """Kódszintű őr: ami egy hiányzó követelményt „lefedne”, akkor is kimegy, ha a modell átsiklott
-    rajta (vagy nem is válaszolt). Visszaadja a törölt állításokat."""
+def _code_guard(draft: Draft, cv_text: str, projects: str, analysis, table, posting: str = "") -> list[Claim]:
+    """Kódszintű őrök, a modelltől függetlenül (akkor is, ha átsiklott rajta, vagy nem is válaszolt):
+    - kitalált elérhetőség (telefonszám, e-mail, link) nem maradhat az anyagban;
+    - ami egy hiányzó követelményt „lefedne”, kimegy.
+    Visszaadja a törölt állításokat."""
+    source = "\n".join((cv_text, projects, posting))
+    invented: list[Claim] = []
+    for where, attr in (("cv", "cv_markdown"), ("level", "cover_letter_markdown")):
+        tokens = fact_checker.invented_contacts(getattr(draft, attr), source)
+        if tokens:
+            setattr(draft, attr, fact_checker.strip_contacts(getattr(draft, attr), tokens))
+            invented += [
+                Claim(text=token, where=where, reason="Az eredetiben nem szereplő elérhetőség – a kód törölte.")
+                for token in tokens
+            ]
     leaks = fact_checker.missing_requirement_claims(draft, analysis, table, cv_text, projects)
     if leaks:
         draft.cv_markdown = _drop_lines(draft.cv_markdown, [c.text for c in leaks if c.where == "cv"])
         draft.cover_letter_markdown = _drop_lines(
             draft.cover_letter_markdown, [c.text for c in leaks if c.where == "level"]
         )
-    return leaks
+    return invented + leaks
 
 
 def _still_present(claim: str, draft: Draft) -> bool:
@@ -396,7 +410,7 @@ async def apply(
                 await run.emit("planted", round=round_number, text=planted)
 
         await run.emit("agent_start", agent="fact_checker", round=round_number, detail="Állítások visszakeresése")
-        verdict = await _verify(llm, draft, cv_text, evidence, analysis, table)
+        verdict = await _verify(llm, draft, cv_text, evidence, analysis, table, posting_text)
         removed.extend(verdict.unsupported)
         # Kihagyások: csak az eredetiben ténylegesen szereplő, a hirdetéshez semmilyen módon nem
         # kapcsolódó elem maradhat ki; a védett szakaszok elemei mindig visszakerülnek.
@@ -471,11 +485,11 @@ async def apply(
     try:
         # A _verify a modell válasza ELŐTT nem módosítja a tervezetet, így a megszakítás biztonságos.
         final = await asyncio.wait_for(
-            _verify(llm, draft, cv_text, evidence, analysis, table), timeout=config.FINAL_CHECK_TIMEOUT
+            _verify(llm, draft, cv_text, evidence, analysis, table, posting_text), timeout=config.FINAL_CHECK_TIMEOUT
         )
         unsupported, skipped = final.unsupported, False
     except asyncio.TimeoutError:
-        unsupported, skipped = _code_guard(draft, cv_text, evidence, analysis, table), True
+        unsupported, skipped = _code_guard(draft, cv_text, evidence, analysis, table, posting_text), True
     if skipped:
         detail = (
             f"Záró ellenőrzés: a modell {config.FINAL_CHECK_TIMEOUT:.0f} mp alatt nem válaszolt – "

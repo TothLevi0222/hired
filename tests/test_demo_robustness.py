@@ -529,3 +529,13 @@ def test_keyword_with_slash_or_comma_stays_one_search_term():
     url = browser.profession_search_url("UX/UI designer, junior")
     assert url.startswith("https://www.profession.hu/allasok/1,0,0,") and url.count("/") == 4
     assert "UX%20UI%20designer%2C%20junior" in url
+
+
+def test_write_env_strips_newlines(tmp_path):
+    """A review találta: egy sortörés az értékben (pl. a postafiók-mezőkből) új sort csempészhetne a .env-be."""
+    from hired.keycheck import write_env
+
+    env = tmp_path / ".env"
+    write_env({"HIRED_MAIL_HOST": "imap.pelda.hu\nHIRED_LLM=mock\r"}, env)
+    settings = [line for line in env.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
+    assert settings == ["HIRED_MAIL_HOST=imap.pelda.huHIRED_LLM=mock"]

@@ -71,7 +71,7 @@ A HIRED egy jelentkezés-asszisztens: a felhasználó oldalán áll, és segít 
 | Demóadatok | kitalált önéletrajzok és hirdetések (`data/demo`) | fejlesztés, tesztek, bemutató | a repóban |
 | API-kulcs | a felhasználó (vagy a tanár) adja meg a felületen vagy a `kulcs_beallitas.bat`-tal | modellhívások | csak az adott gépen: a memóriában, vagy kérésre a `.env`-ben; a felületre sosem kerül vissza |
 
-Valódi személyes adat nem kerül a repóba. Az API-kulcsok a `.env` fájlban vannak, ami nincs verziókezelve.
+A csapattagok neve és elérhetősége (a beadáshoz) kivételével valódi személyes adat nem kerül a repóba: a demó-önéletrajzok, hirdetések és e-mailek kitaláltak. Az API-kulcsok a `.env` fájlban vannak, ami nincs verziókezelve.
 
 ### Refusal Criteria (mikor utasít el)
 

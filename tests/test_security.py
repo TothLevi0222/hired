@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import socket
 import zipfile
 
 import httpx
@@ -12,7 +13,8 @@ from fastapi.testclient import TestClient
 
 from hired import config, server
 from hired.agents import scout
-from hired.browser import BrowserError, HttpBrowser
+from hired import browser as browser_module
+from hired.browser import BrowserError, HttpBrowser, PlaywrightBrowser
 from hired.cv_parser import CvParseError, docx_to_markdown
 from hired.models import JobLead
 
@@ -22,12 +24,29 @@ def no_delay(monkeypatch):
     monkeypatch.setattr(config, "MOCK_DELAY", 0)
 
 
+# Hermetikus tesztek: a nyilvános tesztdomain kamu DNS-feloldást kap (internet nélkül, CI-ban is
+# fusson); az IP-címeket (pl. 127.0.0.1) a valódi getaddrinfo oldja fel, hálózat nélkül.
+_FAKE_PUBLIC = {"example.com": "93.184.215.14"}
+
+
+@pytest.fixture
+def fake_dns(monkeypatch):
+    real = socket.getaddrinfo
+
+    def getaddrinfo(host, port, *args, **kwargs):
+        if host in _FAKE_PUBLIC:
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (_FAKE_PUBLIC[host], port))]
+        return real(host, port, *args, **kwargs)
+
+    monkeypatch.setattr(browser_module.socket, "getaddrinfo", getaddrinfo)
+
+
 @pytest.fixture
 def client():
     return TestClient(server.app)
 
 
-def test_redirect_to_internal_address_is_blocked_before_the_request_is_sent():
+def test_redirect_to_internal_address_is_blocked_before_the_request_is_sent(fake_dns):
     """S1 – vak SSRF: egy nyilvános oldal átirányít a 127.0.0.1-re; a belső kérés nem mehet el."""
     sent: list[str] = []
 
@@ -40,6 +59,24 @@ def test_redirect_to_internal_address_is_blocked_before_the_request_is_sent():
     with pytest.raises(BrowserError, match="belső hálózati"):
         asyncio.run(HttpBrowser(transport=httpx.MockTransport(handler)).open("https://example.com/jobs"))
     assert not any("127.0.0.1" in url for url in sent)
+
+
+def test_playwright_robots_redirect_to_internal_address_is_not_sent(fake_dns, monkeypatch):
+    """S1b – a review találta: a Playwright-ág robots.txt-kérése ellenőrzés nélkül követte az
+    átirányítást, így egy nyilvános oldal robots.txt-je a 127.0.0.1-re küldhette a kérést."""
+    sent: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(str(request.url))
+        return httpx.Response(302, headers={"location": "http://127.0.0.1:8765/admin"})
+
+    browser_module._robots_cache.clear()
+    page = "<html><head><title>Állások</title></head><body>ok</body></html>"
+    monkeypatch.setattr(PlaywrightBrowser, "_render_in_thread", lambda self, url: (url, page))
+    snapshot = asyncio.run(PlaywrightBrowser(transport=httpx.MockTransport(handler)).open("https://example.com/jobs"))
+    assert snapshot.title == "Állások"
+    assert sent == ["https://example.com/robots.txt"]  # az átirányítás belső célja nem ment el
+    browser_module._robots_cache.clear()
 
 
 def test_scout_drops_non_http_links():
