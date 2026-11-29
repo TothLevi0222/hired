@@ -442,11 +442,16 @@ def restore_lines(tailored_cv: str, cv_text: str, items: list[RemovedItem]) -> s
 # levél, hirdetés) is szerepel.
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", re.UNICODE)
-_PHONE = re.compile(r"(?<![\w+])(?:\+\s?\d{2}|06)[\s\-/()]*\d{1,2}[\s\-/()]*\d{3}[\s\-]*\d{3,4}(?!\d)")
-# Csak kisbetűs domain és ismert végződés: így a „Node.js”, „ASP.NET” nem számít linknek.
+# Telefonszám: „06…” vagy nemzetközi „+országkód…” alak, 7–13 további számjeggyel (szóköz, kötőjel,
+# perjel, pont, zárójel tagolással). Évszám, százalék, dátum ezért nem számít telefonszámnak.
+_PHONE = re.compile(r"(?<![\w+])(?:\+\s?\d{1,3}|06)(?:[\s\-/().]*\d){7,13}(?!\d)")
+# Link: webcím http(s)://, www. előtaggal vagy útvonallal (linkedin.com/in/…, github.com/…). A mondat
+# közbeni puszta domain („a profession.hu oldalán láttam”) nem elérhetőség, azt nem bántjuk. Csak
+# kisbetűs domain és ismert végződés: így a „Node.js”, „ASP.NET” nem számít linknek.
 _LINK = re.compile(
-    r"(?<![\w@.-])(?:https?://)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:hu|com|io|dev|net|org|eu|me|app|co|info)"
-    r"(?:/[^\s)\]·,;|]*)?(?![\w-])"
+    r"(?<![\w@.-])(?:(?:https?://|www\.)(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:hu|com|io|dev|net|org|eu|me|app|co|info)"
+    r"(?:/[^\s)\]·,;|]*)?"
+    r"|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:hu|com|io|dev|net|org|eu|me|app|co|info)/[^\s)\]·,;|]+)(?![\w-])"
 )
 
 
@@ -460,13 +465,24 @@ def _contact_key(kind: str, token: str) -> str:
     return token.lower().rstrip(".")
 
 
+def _contact_spans(text: str) -> list[tuple[str, int, int]]:
+    """Az elérhetőségek (fajta, kezdet, vég) a szövegben. Az e-mail-címeket azonos hosszúságú
+    szóközzel takarjuk le, mielőtt telefonszámot és linket keresünk, így egy cím domainje nem
+    számít külön linknek, és a helyek pontosak maradnak."""
+    spans = [("email", m.start(), m.end()) for m in _EMAIL.finditer(text)]
+    masked = _EMAIL.sub(lambda m: " " * len(m.group()), text)
+    spans += [("phone", m.start(), m.end()) for m in _PHONE.finditer(masked)]
+    for m in _LINK.finditer(masked):
+        end = m.end()
+        while end > m.start() and text[end - 1] in ".":
+            end -= 1  # mondatvégi pont
+        spans.append(("link", m.start(), end))
+    return spans
+
+
 def contacts(text: str) -> list[tuple[str, str]]:
     """Az elérhetőségek (fajta, eredeti alak) a szövegben: e-mail, telefonszám, link."""
-    found = [("email", match.group()) for match in _EMAIL.finditer(text)]
-    without_emails = _EMAIL.sub(" ", text)
-    found += [("phone", match.group().strip()) for match in _PHONE.finditer(without_emails)]
-    found += [("link", match.group().rstrip(".")) for match in _LINK.finditer(without_emails)]
-    return found
+    return [(kind, text[start:end].strip()) for kind, start, end in _contact_spans(text)]
 
 
 def invented_contacts(text: str, source: str) -> list[str]:
@@ -479,16 +495,21 @@ _LEFTOVER = re.compile(r"^[\s\-*•#]*[\w .()-]{0,30}:?\s*$", re.UNICODE)
 
 
 def strip_contacts(text: str, tokens: list[str]) -> str:
-    """A megadott elérhetőségeket kiveszi a szövegből; az üresen maradt sort („Telefonszám:”) is."""
+    """A megadott elérhetőségeket kiveszi a szövegből – csak a talált egyezés pontos helyét, így egy
+    valódi e-mail-címhez vagy a sor többi részéhez nem nyúl –, és az üresen maradt sort
+    („Telefonszám:”) is."""
     if not tokens:
         return text
+    wanted = set(tokens)
     out = []
     for line in text.splitlines():
-        if not any(token in line for token in tokens):
+        spans = [(start, end) for _, start, end in _contact_spans(line) if line[start:end].strip() in wanted]
+        if not spans:
             out.append(line)
             continue
-        for token in tokens:
-            line = line.replace(token, "")
+        for start, end in sorted(spans, reverse=True):
+            line = line[:start] + line[end:]
+        line = re.sub(r"[ \t]{2,}", " ", line)
         line = re.sub(r"\s*([·|,])\s*(?=[·|,]|$)", "", line)  # elárvult elválasztók
         line = re.sub(r"(^[\s\-*•]*)[·|,]\s*", r"\1", line).rstrip()
         if not line.strip() or (_LEFTOVER.match(line) and line.rstrip().endswith(":")):

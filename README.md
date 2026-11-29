@@ -161,7 +161,7 @@ Két alapszabály: **a HIRED ne tegyen hamis vagy plusz információt az anyagba
 2. **Tényellenőr (modell):** soronként visszakeres minden állítást, a túlzó jelzőket kivágja, és jelzi, ha egy kapcsolódó eredeti elem kimaradt.
 3. **Kódszintű kényszerek:**
    - a megjelölt állítás egyik dokumentumban sem maradhat benne (akkor sem, ha a modell rossz helyet jelölt meg);
-   - **elérhetőség** (telefonszám, e-mail-cím, link) csak akkor maradhat, ha az eredetiben (önéletrajz, projektek, saját levél, hirdetés) is szerepel – más írásmóddal is (`06 30…` = `+36 30…`); a kitaláltat a kód törli (valós eset: egy éles futásban az író kicserélte a telefonszámot, és kitalált egy LinkedIn-címet);
+   - **elérhetőség** (telefonszám „06…” vagy nemzetközi „+…” alakban, e-mail-cím, és link http(s)/www előtaggal vagy útvonallal, pl. `linkedin.com/in/…`; a mondat közbeni puszta domain, pl. „a profession.hu oldalán”, nem számít elérhetőségnek) csak akkor maradhat, ha az eredetiben (önéletrajz, projektek, saját levél, hirdetés) is szerepel – más írásmóddal is (`06 30…` = `+36 30…`); a kitaláltat a kód törli (valós eset: egy éles futásban az író kicserélte a telefonszámot, és kitalált egy LinkedIn-címet);
    - ami szó szerint benne van az eredetiben, azt nem lehet „kitaláltnak” minősíteni és törölni;
    - a hiányzó követelmények jellegzetes kifejezései (technológianevek, rövidítések, szópárok) nem jelenhetnek meg;
    - a tanulmányok, nyelvek, projektek és készségek elemei mindig visszakerülnek, ha kimaradtak;

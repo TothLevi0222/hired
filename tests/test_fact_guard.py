@@ -449,6 +449,20 @@ def test_invented_contacts_are_removed_by_code():
     assert "123 4567" not in cleaned and "linkedin" not in cleaned and "Telefonszám" not in cleaned
     assert "+36 30 555 0011" in cleaned and "06 30 555 0011" in cleaned and "Node.js, ASP.NET" in cleaned
 
+    # A második AI-review esetei: a mondat közbeni domain nem elérhetőség, egy kitalált link törlése
+    # nem rontja el a valódi e-mail-címet, és a külföldi telefonszámot is elkapja.
+    source = "# Szabó Lili\nBudapest · szabo.lili@example.com · +36 30 555 0011\n"
+    letter = "A hirdetést a profession.hu oldalán láttam.\n"
+    assert invented_contacts(letter, source) == []
+
+    line = "Elérhetőség: szabo.lili@example.com · https://example.com · +44 20 7946 0958\n"
+    invented = invented_contacts(line, source)
+    assert invented == ["+44 20 7946 0958", "https://example.com"]
+    assert strip_contacts(line, invented) == "Elérhetőség: szabo.lili@example.com\n"
+
+    # Évszám, dátum, százalék nem telefonszám.
+    assert invented_contacts("2019–2021 · 06/2019 · +20% forgalom · 1 200 000 Ft\n", source) == []
+
 
 def test_pipeline_drops_invented_phone_even_if_the_model_misses_it():
     import asyncio
@@ -482,3 +496,4 @@ def test_pipeline_drops_invented_phone_even_if_the_model_misses_it():
     result = next(event for event in events if event["type"] == "result")
     assert "999 8877" not in result["cv_markdown"]
     assert "kamu.cim@pelda.hu" not in result["cover_letter_markdown"]
+
