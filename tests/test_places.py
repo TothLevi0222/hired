@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from hired import config, server
 from hired.agents import browser_scout
 from hired.browser import _empty_results_page
+from hired.llm import FallbackLLM, LLMError
 from hired.mock_llm import MockLLM
 from hired.models import JobLead, SearchFilters
 from hired.places import known_region
@@ -33,12 +34,17 @@ def test_guess_region_uses_model_for_unknown_towns():
 
         async def structured(self, *, agent, system, inputs, schema, effort="medium"):
             # Elírásnál a modell a helyes nevet adja vissza.
-            return schema(region="zala", city="Zalakaros")
+            city = "Szeged" if "szeged" in inputs["city"].lower() else "Zalakaros"
+            return schema(region="csongrad-csanad" if city == "Szeged" else "zala", city=city)
 
     assert asyncio.run(browser_scout.guess_region(Llm(), "Zalakaros")) == "zala"
     assert asyncio.run(browser_scout.guess_region(Llm(), "zalakaros")) == "zala"  # kisbetű nem hiba
     assert asyncio.run(browser_scout.guess_region(Llm(), "Zalakarosz")) == ""  # elírás: ismeretlen
-    assert asyncio.run(browser_scout.guess_region(MockLLM(), "Kukutyin")) == ""  # a mock nem talál ki megyét
+    # A bővebb, de helyes bemenet nem elírás (a második Claude-os review közepes észrevétele).
+    assert asyncio.run(browser_scout.guess_region(Llm(), "Szeged, Csongrád megye")) == "csongrad-csanad"
+    # Mock-tartalék nincs: modell nélkül kivétel, hogy a hívó a felhasználó választását hagyja meg.
+    with pytest.raises(LLMError):
+        asyncio.run(browser_scout.guess_region(MockLLM(), "Kukutyin"))
 
 
 def test_profession_empty_result_page_is_not_an_error():
@@ -80,6 +86,13 @@ def test_city_only_search_uses_the_towns_county(monkeypatch):
     assert body["region"] == "budapest" and body["start_url"].startswith("https://www.profession.hu/allasok/budapest/")
 
     # Ismeretlen (elírt) település: megye „Mindegy”, országos keresés, településre sem szűrünk.
+    class Misspelled:
+        mode, model = "test", "test"
+
+        async def structured(self, *, agent, system, inputs, schema, effort="medium"):
+            return schema(region="budapest", city="Budapest")  # a modell kitalálná, mire gondolt
+
+    monkeypatch.setattr(server, "llm", Misspelled())
     with TestClient(server.app) as client:
         body = client.post(
             "/api/discover/web",
@@ -87,3 +100,19 @@ def test_city_only_search_uses_the_towns_county(monkeypatch):
         ).json()
     assert body["region"] == "" and body["city_unknown"] is True
     assert body["start_url"].startswith("https://www.profession.hu/allasok/1,0,0,")
+
+    # Ha az élő modell nem érhető el (a demóbiztosíték alapból be van kapcsolva), egy táblázaton
+    # kívüli valódi település nem lehet „elírás”: marad a felhasználó megyéje és települése.
+    class Down:
+        mode, model = "test", "test"
+
+        async def structured(self, **kwargs):
+            raise LLMError("a szolgáltató nem érhető el")
+
+    monkeypatch.setattr(server, "llm", FallbackLLM(Down(), MockLLM()))
+    with TestClient(server.app) as client:
+        body = client.post(
+            "/api/discover/web",
+            json={"cv_text": "CV", "keyword": "könyvelő", "filters": {"city": "Zalakaros", "region": "zala"}},
+        ).json()
+    assert body["region"] == "zala" and body["city_unknown"] is False

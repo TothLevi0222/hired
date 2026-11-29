@@ -36,7 +36,6 @@ from .models import (
     Requirement,
     Review,
     SearchKeyword,
-    RegionGuess,
 )
 
 T = TypeVar("T", bound=BaseModel)
@@ -196,13 +195,6 @@ _KEYWORD_HINTS = [
     (re.compile(r"villany", re.I), "villanyszerelő"),
     (re.compile(r"mérnök", re.I), "mérnök"),
 ]
-
-
-def _region(inputs: dict[str, str]) -> RegionGuess:
-    """Mock: csak a táblázatban szereplő (nagyobb) településeket ismeri."""
-    from .places import known_region
-
-    return RegionGuess(region=known_region(inputs["city"]))
 
 
 def _keyword(inputs: dict[str, str]) -> SearchKeyword:
@@ -601,7 +593,6 @@ _HANDLERS = {
     "scout": _scout,
     "browser_scout": _browser_scout,
     "keyword": _keyword,
-    "region": _region,
     "posting_reader": _posting_reader,
     "matcher_quick": _matcher_quick,
     "analyzer": _analyzer,

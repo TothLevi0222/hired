@@ -120,7 +120,12 @@ a city a helyes alak legyen. Ha nem magyarországi település, vagy nem tudod b
 
 
 async def guess_region(llm: LLM, city: str) -> str:
-    """A település megyéjének Profession.hu-azonosítója (pl. „Nagykanizsa” → "zala"), vagy ""."""
+    """A település megyéjének Profession.hu-azonosítója (pl. „Nagykanizsa” → "zala"), vagy "", ha
+    a modell szerint nincs ilyen település (elírás).
+
+    A nagyobb településeket a táblázat ismeri. A többihez a modell kell, és ennek szándékosan nincs
+    mock-tartaléka: ha a modell nem érhető el, kivételt dob (LLMError), és a hívó a felhasználó
+    választását hagyja meg – a mock „nem ismerem” válasza különben elírásnak látszana."""
     region = known_region(city)
     if region or not city.strip():
         return region
@@ -134,7 +139,9 @@ async def guess_region(llm: LLM, city: str) -> str:
     region = result.region.strip().lower()
     # Elírt név („Bdapestt”): a modell kitalálná, mire gondolt, de akkor a településszűrő minden
     # hirdetést kidobna – ezért ilyenkor ismeretlennek vesszük (a felület „Mindegy”-et mutat).
-    if result.city.strip() and fold(result.city) != fold(city):
+    # A bővebb, de helyes bemenet („Szeged, Csongrád megye”) nem elírás: a helyes névvel kezdődik,
+    # és utána nem betű jön. („Zalakarosz” viszont elírás.)
+    if result.city.strip() and not re.match(re.escape(fold(result.city)) + r"(?![^\W\d_])", fold(city)):
         return ""
     return region if region in PROFESSION_REGIONS else ""
 

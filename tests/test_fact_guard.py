@@ -496,4 +496,3 @@ def test_pipeline_drops_invented_phone_even_if_the_model_misses_it():
     result = next(event for event in events if event["type"] == "result")
     assert "999 8877" not in result["cv_markdown"]
     assert "kamu.cim@pelda.hu" not in result["cover_letter_markdown"]
-
