@@ -353,6 +353,10 @@ async def discover(request: DiscoverRequest) -> dict:
     return {"run_id": run.id}
 
 
+# A település megyéjének kitalálására legfeljebb ennyit várunk (utána országos keresés).
+REGION_TIMEOUT = 15.0
+
+
 @app.post("/api/discover/web")
 async def discover_web(request: DiscoverWebRequest) -> dict:
     cv_text = _require(request.cv_text, "önéletrajz")
@@ -360,6 +364,15 @@ async def discover_web(request: DiscoverWebRequest) -> dict:
     if filters.region and filters.region not in PROFESSION_REGIONS:
         raise HTTPException(status_code=422, detail="Ismeretlen megye.")
     start_url: str | None = None
+    if not request.url.strip() and filters.city.strip() and not filters.region:
+        # A Profession.hu településre nem tud szűrni (a városnév kimarad, országos lista jön):
+        # a település megyéjére keresünk, a települést a böngészőügynök és a kód szűri.
+        try:
+            region = await asyncio.wait_for(browser_scout.guess_region(llm, filters.city), timeout=REGION_TIMEOUT)
+        except Exception:
+            region = ""
+        if region:
+            filters = filters.model_copy(update={"region": region})
     if request.url.strip():
         start_url = request.url.strip()
         if "://" not in start_url:
@@ -388,7 +401,8 @@ async def discover_web(request: DiscoverWebRequest) -> dict:
             url_for_keyword=lambda keyword: profession_search_url(keyword, filters),
         ),
     )
-    return {"run_id": run.id, "start_url": start_url or ""}
+    # region: a ténylegesen használt megye (ha a településből találtuk ki, a felület kiírja).
+    return {"run_id": run.id, "start_url": start_url or "", "region": filters.region}
 
 
 @app.post("/api/postings/fetch")

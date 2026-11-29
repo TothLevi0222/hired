@@ -12,14 +12,14 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
-import unicodedata
 from collections.abc import Awaitable, Callable
 from urllib.parse import urlparse
 
 from .. import config
 from ..browser import PROFESSION_REGIONS, Browser, BrowserError, PageSnapshot
 from ..llm import LLM, LLMError
-from ..models import BrowseStep, JobLead, PostingPage, SearchFilters, SearchKeyword
+from ..models import BrowseStep, JobLead, PostingPage, RegionGuess, SearchFilters, SearchKeyword
+from ..places import fold, known_region
 
 KEYWORD_SYSTEM = """Te a HIRED állásfelderítő ügynöke vagy. Egy önéletrajzot kapsz; a jelentkező nem adott meg
 keresőszót, ezért neked kell egyet adnod a Profession.hu álláskeresőjéhez.
@@ -79,10 +79,7 @@ def lead_id(url: str) -> str:
     return "web-" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:10]
 
 
-def _fold(text: str) -> str:
-    """Kisbetűs, ékezet nélküli alak az összehasonlításhoz („Győr” = „gyor”)."""
-    decomposed = unicodedata.normalize("NFKD", text.lower())
-    return "".join(char for char in decomposed if not unicodedata.combining(char))
+_fold = fold
 
 
 def city_matches(city: str, location: str) -> bool:
@@ -114,6 +111,38 @@ def region_matches(region: str, location: str) -> bool:
     if region == "pest":
         return True
     return not in_budapest
+
+
+REGION_SYSTEM = """Egy magyarországi település nevét kapod. Add meg, melyik megyében van (Budapest külön számít),
+a megadott azonosítók egyikével (region). Ha nem magyarországi település, vagy nem tudod
+biztosan, üres szöveget adj."""
+
+
+async def guess_region(llm: LLM, city: str) -> str:
+    """A település megyéjének Profession.hu-azonosítója (pl. „Nagykanizsa” → "zala"), vagy ""."""
+    region = known_region(city)
+    if region or not city.strip():
+        return region
+    result = await llm.structured(
+        agent="region",
+        system=REGION_SYSTEM,
+        inputs={"city": city.strip(), "region_ids": ", ".join(f"{key} ({label})" for key, (label, _) in PROFESSION_REGIONS.items())},
+        schema=RegionGuess,
+        effort="low",
+    )
+    region = result.region.strip().lower()
+    return region if region in PROFESSION_REGIONS else ""
+
+
+def local_rank(lead: JobLead, filters: SearchFilters) -> int:
+    """Rendezéshez: 0 = a keresett helyen van, 1 = ismeretlen helyszín, 2 = máshol (távmunkás)."""
+    if lead.location_note:
+        return 2
+    if not lead.location.strip():
+        return 1
+    if filters.city.strip():
+        return 0 if city_matches(filters.city, lead.location) else 1
+    return 0
 
 
 async def suggest_keyword(llm: LLM, cv_text: str) -> SearchKeyword:

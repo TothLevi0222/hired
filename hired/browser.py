@@ -211,6 +211,13 @@ async def _check_request(request: httpx.Request) -> None:
         raise httpx.RequestError(str(exc), request=request) from exc
 
 
+def _empty_results_page(url: str, status: int) -> bool:
+    """A Profession.hu a találat nélküli keresésre 404-et ad, de rendes oldalt mutat („Nem találtunk
+    állást a megadott feltételekkel.”). Ez nem hiba: üres találati lista."""
+    parsed = urlparse(url)
+    return status == 404 and parsed.netloc.removeprefix("www.") == "profession.hu" and parsed.path.startswith("/allasok/")
+
+
 _robots_cache: dict[str, RobotFileParser | None] = {}
 
 
@@ -273,7 +280,7 @@ class HttpBrowser:
                 raise BrowserError(f"Nem sikerült megnyitni az oldalt: {url}") from exc
             if self._check:
                 check_url(str(response.url))  # átirányítás után is nyilvános címen kell lennünk
-        if response.status_code >= 400:
+        if response.status_code >= 400 and not _empty_results_page(str(response.url), response.status_code):
             raise BrowserError(f"Az oldal hibát adott ({response.status_code}): {url}")
         return snapshot_from_html(str(response.url), response.text)
 

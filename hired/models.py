@@ -76,6 +76,12 @@ class BrowsedJob(BaseModel):
     remote: bool = False
 
 
+class RegionGuess(BaseModel):
+    """Egy település megyéje (Profession.hu-régióazonosító), vagy üres, ha nem ismert."""
+
+    region: str
+
+
 class SearchKeyword(BaseModel):
     """Keresőszó az önéletrajzból, ha a felhasználó nem adott meg sajátot."""
 

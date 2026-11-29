@@ -240,7 +240,7 @@ function showRecommendations(event) {
   list.replaceChildren();
   if (!event.jobs.length) {
     list.append(el("p", "hint", state.webSearch
-      ? "Nem találtam hirdetést ezen az oldalon. Próbálj másik keresőszót vagy a cég „Karrier” oldalának címét."
+      ? "Nincs találat ezekkel a feltételekkel. Próbálj tágabb szűrőt (pl. munkavégzés: Mindegy) vagy másik keresőszót, esetleg a cég „Karrier” oldalának címét."
       : "Nem találtam hirdetést az értesítőkben."));
     return;
   }
@@ -977,7 +977,16 @@ async function init() {
     $("search-running-text").textContent = web ? "A böngészőügynök keres…" : "Értesítők olvasása…";
     showRunning("search");
     try {
-      listen((await api(path, { cv_text: $("cv-text").value, ...body })).run_id, buttons);
+      const started = await api(path, { cv_text: $("cv-text").value, ...body });
+      // Csak település volt megadva: a szerver a megyéjére keres (a Profession.hu településre nem szűr).
+      const region = $("filter-region");
+      if (web && started.region && !region.value && body.filters && body.filters.city) {
+        region.value = started.region;
+        const label = region.selectedOptions[0] ? region.selectedOptions[0].textContent : started.region;
+        $("keyword-note").textContent = `${body.filters.city}: a Profession.hu csak megyére tud szűrni, ezért itt keresek: ${label}; `
+          + `a(z) ${body.filters.city} helyszínű hirdetések kerülnek előre.`;
+      }
+      listen(started.run_id, buttons);
     } catch (error) {
       abort(error);
     }

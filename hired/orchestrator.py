@@ -156,6 +156,10 @@ async def discover_web(
     await run.emit("agent_start", agent="matcher", detail="Gyors pontozás az önéletrajzhoz")
     scores = await matcher.quick_score(llm, cv_text, leads)
     by_id = {lead.id: lead for lead in leads}
+    # Helyszínszűrésnél a helyi hirdetések kerülnek előre (akkor is, ha kevesebb pontot kaptak),
+    # utánuk az ismeretlen helyszínűek, végül a más helyszínű, távmunkában végezhetők.
+    if filters is not None and (filters.city.strip() or filters.region):
+        scores.sort(key=lambda score: browser_scout.local_rank(by_id[score.job_id], filters))
     top = [
         {**by_id[score.job_id].model_dump(), "score": score.score, "reason": score.reason, "source": "web"}
         for score in scores[: config.TOP_N]
