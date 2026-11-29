@@ -201,21 +201,29 @@ def _apply_fact_check(draft: Draft, cleaned_cv: str, cleaned_letter: str, claims
         draft.cover_letter_markdown = cleaned_letter
     else:
         draft.cover_letter_markdown = _replace_claims(
-            draft.cover_letter_markdown, [c for c in claims if c.where == "level"]
+            draft.cover_letter_markdown, [c for c in claims if c.where == "level"], whole_sentences=True
         )
 
 
-def _replace_claims(text: str, claims: list[Claim]) -> str:
+def _replace_claims(text: str, claims: list[Claim], *, whole_sentences: bool = False) -> str:
     """A megjelölt részletet a tényellenőr javított változatára cseréljük (üres = törlés).
 
     Ha a részlet nem található meg szó szerint, az azt tartalmazó sort vesszük ki – kitalált
     állítás így sem maradhat a szövegben.
+
+    whole_sentences (a levélnél): törlésnél az egész mondatot vesszük ki, nem csak a részletet.
+    Valós eset (főpróba): a mondat közepéről kivágott részlet után ez maradt: „…with peers and
+    mentors, and I. and would welcome…”. Az önéletrajzban nem így teszünk, mert ott egy felsorolásból
+    („Python, Kubernetes, SQL”) csak a kitalált elemet szabad kivenni.
     """
     original_lines = set(text.splitlines())
     not_found: list[str] = []
     for claim in claims:
         if claim.text.strip() and claim.text in text:
-            text = text.replace(claim.text, claim.replacement.strip())
+            if whole_sentences and not claim.replacement.strip():
+                text = _drop_sentences(text, claim.text)
+            else:
+                text = text.replace(claim.text, claim.replacement.strip())
         else:
             not_found.append(claim.text)
     lines = []
@@ -230,6 +238,38 @@ def _replace_claims(text: str, claims: list[Claim]) -> str:
         lines.append(tidy if line.strip() else line)
     text = "\n".join(lines) + ("\n" if text.endswith("\n") else "")
     return _drop_lines(text, not_found) if not_found else text
+
+
+_SENTENCE_END = re.compile(r"[.!?…](?=\s|$)")
+_LINE_PREFIX = re.compile(r"^\s*(?:[-*•]\s+|\d+[.)]\s+|#+\s+)?")
+
+
+def _drop_sentences(text: str, fragment: str) -> str:
+    """A részletet tartalmazó mondat(ok) törlése a soron belül (a felsorolásjel marad, így az üresen
+    maradt sort a hívó kiszűri)."""
+    if "\n" in fragment.strip("\n") or not fragment.strip():
+        return text.replace(fragment, "")  # több soros részlet: egyszerű törlés
+    while (index := text.find(fragment)) != -1:
+        line_start = text.rfind("\n", 0, index) + 1
+        line_end = text.find("\n", index + len(fragment))
+        line_end = len(text) if line_end == -1 else line_end
+        line = text[line_start:line_end]
+        prefix = _LINE_PREFIX.match(line).end()
+        rel = index - line_start
+        ends_before = [m.end() for m in _SENTENCE_END.finditer(line, prefix, rel)]
+        start = ends_before[-1] if ends_before else prefix
+        after = _SENTENCE_END.search(line, rel + len(fragment))
+        end = after.end() if after else len(line)
+        before, rest = line[:start].rstrip(), line[end:].lstrip()
+        if start == prefix:
+            new_line = line[:prefix] + rest  # a sor első mondata: a felsorolásjel marad
+        else:
+            new_line = f"{before} {rest}".rstrip()
+        updated = text[:line_start] + new_line.rstrip() + text[line_end:]
+        if updated == text:
+            return text.replace(fragment, "")  # biztosíték: nem akadhat végtelen ciklusba
+        text = updated
+    return re.sub(r"\n{3,}", "\n\n", text)
 
 
 def _normalize(text: str) -> str:

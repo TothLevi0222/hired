@@ -425,6 +425,21 @@ def test_fact_check_replacements_edit_only_the_flagged_parts():
     ]
     assert _replace_claims(text, claims) == "# CV\n\n- SQL and Python.\n- Angol C1  \nVége\n"
 
+    # A levélben a törlés az egész mondatot viszi. Valós eset (demó-főpróba): a mondat közepéről
+    # kivágott részlet után „…with peers and mentors, and I. and would welcome…” maradt.
+    letter = (
+        "Dear Team,\n\nAs a student, I learn best when I can discuss challenges with peers and mentors, "
+        "and I enjoy raising blockers with context. I would welcome the opportunity to grow.\n\n"
+        "I have solid Python skills.\n\nThank you.\n"
+    )
+    claims = [
+        Claim(text="and I enjoy raising blockers with context", where="level", reason="x"),
+        Claim(text="solid Python skills", where="level", reason="x"),
+    ]
+    assert _replace_claims(letter, claims, whole_sentences=True) == (
+        "Dear Team,\n\nI would welcome the opportunity to grow.\n\nThank you.\n"
+    )
+
 
 # --- kitalált elérhetőség (a review találta) ---------------------------------
 
