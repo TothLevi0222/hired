@@ -70,6 +70,30 @@ body {
   box-shadow: 0 30px 60px -20px rgba(15, 17, 41, 0.45);
 }
 .key-dialog::backdrop { background: rgba(15, 17, 41, 0.45); }
+.key-dialog.wide { width: min(720px, calc(100vw - 32px)); }
+.key-button .count {
+  display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 999px;
+  background: #fff; color: var(--accent); font-weight: 700; font-size: 12px; line-height: 18px; text-align: center;
+}
+.interviews-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.interviews-row input { flex: 1; min-width: 220px; font-size: 13px; }
+.interviews-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; max-height: 52vh; overflow: auto; }
+.interviews-list:empty { display: none; }
+.interview { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--card); }
+.interview.lemondva { opacity: 0.65; }
+.interview .iv-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.interview .iv-head b { font-size: 15px; }
+.interview .iv-when { margin-top: 4px; font-weight: 600; }
+.interview.lemondva .iv-when { text-decoration: line-through; }
+.interview .iv-where, .interview .iv-note, .interview .iv-quote { margin: 4px 0 0; font-size: 13px; }
+.interview .iv-note { color: var(--ink-2); }
+.interview .iv-quote { color: var(--muted); font-style: italic; }
+.interview .iv-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.interview .iv-actions a { text-decoration: none; }
+.iv-chip { padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.iv-chip.naptarban { background: var(--good-soft); color: var(--good); }
+.iv-chip.ellenorizendo, .iv-chip.idopontvalasztas { background: var(--warn-soft); color: var(--warn); }
+.iv-chip.lemondva { background: var(--bad-soft); color: var(--bad); }
 .key-dialog h2 { margin: 0 0 6px; font-size: 20px; }
 .key-dialog input[type="password"], .key-dialog input[type="text"] {
   display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 9px 12px;

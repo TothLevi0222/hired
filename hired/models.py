@@ -33,6 +33,27 @@ class JobLeadList(BaseModel):
     jobs: list[JobLead]
 
 
+# --- Interjúfigyelő -------------------------------------------------------
+
+InterviewKind = Literal["meghivo", "idopontvalasztas", "atutemezes", "lemondas", "egyeb"]
+
+
+class InterviewExtract(BaseModel):
+    """Egy levélből kiolvasott állásinterjú-időpont (ahogy a levélben áll)."""
+
+    kind: InterviewKind
+    company: str = ""
+    position: str = ""
+    date: str = ""  # ÉÉÉÉ-HH-NN
+    time: str = ""  # ÓÓ:PP, helyi idő
+    duration_minutes: int = 0
+    location: str = ""
+    online_link: str = ""
+    contact: str = ""
+    # A levél szó szerinti mondata, amelyben a dátum és az időpont áll (a kódszintű ellenőrzéshez).
+    evidence: str = ""
+
+
 class SearchFilters(BaseModel):
     """A keresés szűkítése: hol, milyen munkavégzéssel, hány órában."""
 

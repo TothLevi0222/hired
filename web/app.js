@@ -1049,6 +1049,170 @@ function setupCvChat(onUse) {
   });
 }
 
+// --- interjúfigyelő --------------------------------------------------------
+// A szerver (amíg fut) időközönként átnézi a saját postafiókot; itt a lista, a kézi átnézés,
+// a jóváhagyás/elvetés és a naptárfeed címe látszik.
+
+const IV_STATUS = {
+  naptarban: "naptárban",
+  ellenorizendo: "ellenőrizendő",
+  idopontvalasztas: "időpontot kell választani",
+  lemondva: "lemondva",
+};
+const HU_DAYS = ["vasárnap", "hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat"];
+const HU_MONTHS = ["január", "február", "március", "április", "május", "június", "július", "augusztus",
+  "szeptember", "október", "november", "december"];
+
+function interviewWhen(item) {
+  if (!item.start) return "";
+  const [day, time] = item.start.split("T");
+  const [year, month, date] = day.split("-").map(Number);
+  const weekday = HU_DAYS[new Date(year, month - 1, date).getDay()];
+  const end = item.end && item.end.startsWith(day) ? `–${item.end.split("T")[1]}` : "";
+  return `${year}. ${HU_MONTHS[month - 1]} ${date}., ${weekday} ${time}${end}`;
+}
+
+function setupInterviews() {
+  const dialog = $("interviews-dialog");
+  const source = () => $("interviews-source").value;
+  const safeHttp = (url) => /^https?:\/\//i.test(url || "");
+
+  const link = (text, href, download) => {
+    const node = el("a", "button small", text);
+    node.href = href;
+    if (download) node.download = download;
+    else { node.target = "_blank"; node.rel = "noopener noreferrer"; }
+    return node;
+  };
+
+  const render = (data) => {
+    const feed = `${location.origin}${data.feed_path}`;
+    $("interviews-feed").value = feed;
+    $("interviews-download").href = data.feed_path;
+    $("interviews-poll").textContent = data.poll_minutes ? `${data.poll_minutes} percenként` : "gombnyomásra";
+    $("interviews-mailbox").hidden = source() !== "mailbox";
+    const parts = [];
+    if (source() === "mailbox") parts.push(data.mailbox ? `Postafiók: ${data.mailbox}.` : "Nincs beállítva saját postafiók.");
+    if (data.last_scan) parts.push(`Utolsó átnézés: ${data.last_scan.replace("T", " ")}.`);
+    if (!data.items.length && data.last_scan) parts.push("Nem találtam interjúmeghívót.");
+    $("interviews-status").textContent = parts.join(" ");
+    $("interviews-error").textContent = data.last_error || "";
+
+    $("interviews-list").replaceChildren(...data.items.map((item) => {
+      const row = el("li", `interview ${item.status}`);
+      const head = el("div", "iv-head");
+      head.append(el("span", `iv-chip ${item.status}`, IV_STATUS[item.status] || item.status), el("b", "", item.company));
+      if (item.position) head.append(el("span", "hint", item.position));
+      row.append(head);
+      if (item.start) row.append(el("div", "iv-when", interviewWhen(item)));
+      const where = el("p", "iv-where");
+      if (item.location) where.append(item.location);
+      if (safeHttp(item.online_link)) {
+        if (item.location) where.append(" · ");
+        const online = el("a", "", "online csatlakozás");
+        online.href = item.online_link;
+        online.target = "_blank";
+        online.rel = "noopener noreferrer";
+        where.append(online);
+      }
+      if (where.childNodes.length) row.append(where);
+      if (item.note) row.append(el("p", "iv-note", item.note));
+      if (item.evidence) row.append(el("p", "iv-quote", `„${item.evidence}”`));
+      row.append(el("p", "iv-quote", `Levél: ${item.subject} – ${item.sender}`));
+
+      const actions = el("div", "iv-actions");
+      if (item.start && item.status !== "lemondva") {
+        if (safeHttp(item.google_url)) actions.append(link("Google Naptár", item.google_url));
+        actions.append(link(".ics", `/api/interviews/${item.id}.ics?source=${source()}`, `interju-${item.id}.ics`));
+      }
+      if (item.status === "ellenorizendo" && item.start) {
+        const confirm = el("button", "button small primary", "Felvétel a naptárba");
+        confirm.type = "button";
+        confirm.addEventListener("click", () => act(item.id, "confirm"));
+        actions.append(confirm);
+      }
+      const dismiss = el("button", "button small", "Elvetés");
+      dismiss.type = "button";
+      dismiss.title = "Téves találat: eltűnik a listából és a naptárból";
+      dismiss.addEventListener("click", () => act(item.id, "dismiss"));
+      actions.append(dismiss);
+      row.append(actions);
+      return row;
+    }));
+    if (source() === "mailbox") showCount(data.items);
+  };
+
+  const showCount = (items) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const open = items.filter((item) => item.status !== "lemondva" && (!item.start || item.start.slice(0, 10) >= today));
+    $("interviews-count").textContent = open.length;
+    $("interviews-count").hidden = !open.length;
+  };
+
+  const load = async () => {
+    try {
+      render(await api(`/api/interviews?source=${source()}`));
+    } catch (error) {
+      $("interviews-error").textContent = error.message;
+    }
+  };
+
+  const act = async (id, action) => {
+    try {
+      render(await api(`/api/interviews/${id}/${action}`, { source: source() }));
+    } catch (error) {
+      $("interviews-error").textContent = error.message;
+    }
+  };
+
+  $("interviews-open").addEventListener("click", () => {
+    $("interviews-error").textContent = "";
+    dialog.showModal();
+    load();
+  });
+  $("interviews-source").addEventListener("change", load);
+  $("interviews-mailbox").addEventListener("click", () => {
+    dialog.close();
+    $("mailbox-open").click();
+  });
+  $("interviews-copy").addEventListener("click", async () => {
+    $("interviews-feed").select();
+    try {
+      await navigator.clipboard.writeText($("interviews-feed").value);
+      $("interviews-copy").textContent = "Kimásolva";
+      setTimeout(() => { $("interviews-copy").textContent = "Másolás"; }, 1500);
+    } catch {
+      document.execCommand("copy");
+    }
+  });
+  $("interviews-scan").addEventListener("click", async () => {
+    const button = $("interviews-scan");
+    button.disabled = true;
+    button.textContent = "Átnézés…";
+    $("interviews-error").textContent = "";
+    try {
+      const data = await api("/api/interviews/scan", { source: source() });
+      render(data);
+      if (!data.ok) $("interviews-error").textContent = data.message;
+      else $("interviews-status").textContent += ` Most ${data.checked} levelet néztem át, ${data.candidates} szólt interjúról, ${data.changed} változás.`;
+    } catch (error) {
+      $("interviews-error").textContent = error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Átnézés most";
+    }
+  });
+
+  // A fejléc számlálója (a saját postafiók közelgő interjúi) induláskor és 5 percenként frissül.
+  const refreshCount = async () => {
+    try {
+      showCount((await api("/api/interviews?source=mailbox")).items);
+    } catch { /* a számláló nem fontos */ }
+  };
+  refreshCount();
+  setInterval(refreshCount, 5 * 60 * 1000);
+}
+
 // --- indulás --------------------------------------------------------------
 
 async function init() {
@@ -1058,6 +1222,7 @@ async function init() {
   showMode(config);
   setupKeyDialog();
   setupMailboxDialog(config.mailbox);
+  setupInterviews();
   for (const region of config.regions || []) {
     $("filter-region").append(new Option(region.label, region.id));
   }

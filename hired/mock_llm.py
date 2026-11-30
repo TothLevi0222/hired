@@ -630,7 +630,97 @@ def _proofreader(inputs: dict[str, str]) -> BaseModel:
     return Proofread(corrections=[])
 
 
+_CANCEL = re.compile(r"lemond(?:juk|tuk|t[aá]k|[aá]sra|va)|t[oö]r[oö]lj[uü]k|t[oö]r[oö]lt[eé]k|elmarad|cancel", re.I)
+_REJECTION = re.compile(r"\bsajnos\b|nem tudjuk folytatni|m[aá]s jel[oö]lt|unfortunately|not (?:to )?proceed", re.I)
+_CHOOSE = re.compile(
+    r"v[aá]lassz|v[aá]lasszon|jel[oö]lj(?:e|ön)? meg|melyik\s+id[oő]pont|al[aá]bbi\s+id[oő]pont|javasolj|"
+    r"choose|which of the following|your availability|when (?:you are|you're) available",
+    re.I,
+)
+_INVITE = re.compile(r"megh[ií]v|invit|szeretn[eé]nk\s+(?:megismerni|besz[eé]lgetni)|szeretettel\s+v[aá]r", re.I)
+_RESCHEDULE = re.compile(r"[aá]thelyez|m[oó]dosul|[uú]j\s+id[oő]pont|reschedul|moved to", re.I)
+_COMPANY = re.compile(
+    r"\b([A-ZÁÉÍÓÖŐÚÜŰ][\w&.-]*(?:\s+[A-ZÁÉÍÓÖŐÚÜŰ][\w&.-]*){0,3}\s+(?:Kft|Zrt|Nyrt|Bt|Kkt|Ltd|Inc|GmbH)\b\.?)"
+)
+_LABELLED = re.compile(r"^\s*(?:helysz[ií]n|c[ií]m|location|address)\s*:\s*(.+)$", re.I | re.M)
+
+
+def _interview_finder(inputs: dict[str, str]) -> BaseModel:
+    """Interjúmeghívó szabályalapúan: kulcsszavak a fajtához, az első sor (vagy sorpár), amelyben
+    dátum és óra is áll, a „Helyszín:” sor, a videóhívás-link és a cégnév a jogiforma-utótagból."""
+    from datetime import date as _date
+
+    from .agents import interview_finder as finder
+    from .models import InterviewExtract
+
+    text = inputs["email"]
+    header, _, body = text.partition("\n\n")
+    sender = next((line[7:].strip() for line in header.splitlines() if line.startswith("Feladó:")), "")
+    subject = next((line[6:].strip() for line in header.splitlines() if line.startswith("Tárgy:")), "")
+    if not finder._KEYWORDS.search(text):
+        return InterviewExtract(kind="egyeb")
+    reference = _date.fromisoformat(inputs["reference_date"][:10])
+
+    evidence, day, time = "", "", ""
+    lines = [line.strip() for line in body.splitlines() if line.strip()]
+    for window in (1, 2):
+        for index in range(len(lines) - window + 1):
+            chunk = " ".join(lines[index : index + window])
+            dates, spans = finder.find_dates(chunk, reference)
+            times = [value for _, value in finder.find_times(chunk, spans)]
+            if dates and times:
+                daytime = [value for value in times if 7 <= int(value[:2]) <= 20] or times
+                evidence, day, time = chunk, dates[0].isoformat(), daytime[0]
+                break
+        if evidence:
+            break
+
+    if _CANCEL.search(text):
+        kind = "lemondas"
+    elif _REJECTION.search(body) and not evidence:
+        kind = "egyeb"
+    elif _CHOOSE.search(body):
+        kind = "idopontvalasztas"
+        evidence, day, time = "", "", ""
+    elif _RESCHEDULE.search(body):
+        kind = "atutemezes"
+    elif _INVITE.search(text) or (evidence and finder._KEYWORDS.search(evidence)):
+        kind = "meghivo"
+    else:
+        kind = "egyeb"  # interjúról szól, de nem hívnak meg (pl. hírlevél interjútippekkel és webináriummal)
+        evidence, day, time = "", "", ""
+
+    duration = 0
+    if evidence:
+        span = re.search(r"(\d{1,2})[:.](\d{2})\s*[-–]\s*(\d{1,2})[:.](\d{2})", evidence)
+        if span:
+            h1, m1, h2, m2 = (int(group) for group in span.groups())
+            duration = max(0, (h2 * 60 + m2) - (h1 * 60 + m1))
+    minutes = re.search(r"(\d{2,3})\s*perc", body)
+    if not duration and minutes:
+        duration = int(minutes.group(1))
+
+    company_match = _COMPANY.search(body) or _COMPANY.search(subject)
+    display = sender.split("<")[0].strip().strip('"')
+    company = company_match.group(1).strip() if company_match else display
+    quoted = re.search(r"„([^”]{3,80})”", subject) or re.search(r"„([^”]{3,80})”", body)
+    location = _LABELLED.search(body)
+    return InterviewExtract(
+        kind=kind,
+        company=company[:120],
+        position=quoted.group(1).strip() if quoted else "",
+        date=day,
+        time=time,
+        duration_minutes=duration,
+        location=location.group(1).strip()[:200] if location and not location.group(1).strip().lower().startswith("http") else "",
+        online_link=finder.meeting_link(body),
+        contact=sender[:200],
+        evidence=evidence,
+    )
+
+
 _HANDLERS = {
+    "interview_finder": _interview_finder,
     "scout": _scout,
     "browser_scout": _browser_scout,
     "keyword": _keyword,

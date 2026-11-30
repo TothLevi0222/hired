@@ -23,3 +23,6 @@ desktop.ini
 
 # A demónap lezajlott: az anyagai csak helyben maradnak, a GitHubra nem kellenek.
 beadas/3_demonap/
+
+# Az interjúfigyelő helyi adatai (a saját postafiókból felismert interjúk) – személyes adat
+data/local/

@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import email
 import email.policy
+import hashlib
 import html
 import imaplib
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -32,6 +34,44 @@ class AlertSource(Protocol):
     name: str
 
     def fetch(self) -> list[AlertEmail]: ...
+
+
+@dataclass
+class InboxMail:
+    """Egy tetszőleges levél az interjúfigyelőnek: a meghívó bárkitől jöhet, nem csak a LinkedIntől."""
+
+    message_id: str  # Message-ID (vagy a nyers levél kivonata): ezzel nem dolgozzuk fel kétszer
+    sent: datetime | None  # a levél dátuma: ehhez képest értjük a „jövő kedden” típusú időpontokat
+    sender: str
+    subject: str
+    body: str
+    calendar: str = ""  # a csatolt naptármeghívó (text/calendar, .ics) szövege, ha van
+
+
+def parse_mail(raw: bytes) -> InboxMail:
+    message = email.message_from_bytes(raw, policy=email.policy.default)
+    try:
+        sent = parsedate_to_datetime(str(message.get("Date"))) if message.get("Date") else None
+    except (TypeError, ValueError):
+        sent = None
+    calendar = ""
+    for part in message.walk():
+        if part.get_content_type() == "text/calendar" or str(part.get_filename() or "").lower().endswith(".ics"):
+            try:
+                content = part.get_content()
+            except (LookupError, ValueError, KeyError):
+                continue
+            calendar = content.decode("utf-8", "replace") if isinstance(content, bytes) else str(content)
+            break
+    message_id = str(message.get("Message-ID", "")).strip() or "sha1:" + hashlib.sha1(raw).hexdigest()
+    return InboxMail(
+        message_id=message_id[:300],
+        sent=sent,
+        sender=str(message.get("From", "")),
+        subject=str(message.get("Subject", "")),
+        body=_text_of(message),
+        calendar=calendar[:20000],
+    )
 
 
 class FixtureInbox:
@@ -55,6 +95,10 @@ class FixtureInbox:
                 )
             )
         return mails
+
+    def fetch_recent(self) -> list[InboxMail]:
+        """A mappa összes levele (az interjúfigyelő demójához)."""
+        return [parse_mail(path.read_bytes()) for path in sorted(self.folder.glob("*.eml"))]
 
 
 class MailboxError(RuntimeError):
@@ -129,6 +173,34 @@ class ImapInbox:
         self.name = f"saját postafiók ({self.address})"
 
     def fetch(self) -> list[AlertEmail]:
+        """Az állásértesítők (a beállított feladóktól) az utolsó néhány napból."""
+
+        def search(connection, since: str) -> set[bytes]:
+            ids: set[bytes] = set()
+            for sender in self.senders:
+                status, data = connection.search(None, "FROM", f'"{sender}"', "SINCE", since)
+                if status == "OK" and data and data[0]:
+                    ids.update(data[0].split())
+            return ids
+
+        mails = []
+        for raw in self._read(search, self.days, self.max_mails):
+            message = email.message_from_bytes(raw, policy=email.policy.default)
+            mails.append(AlertEmail(str(message.get("From", "")), str(message.get("Subject", "")), _text_of(message)))
+        return mails
+
+    def fetch_recent(self, days: int = 14, max_mails: int = 150) -> list[InboxMail]:
+        """Az utolsó napok összes levele (feladótól függetlenül) az interjúfigyelőnek, csak olvasásra.
+        Hogy van-e benne interjú, azt helyben szűrjük: így ékezetes kulcsszóra sem kell IMAP-keresés."""
+
+        def search(connection, since: str) -> set[bytes]:
+            status, data = connection.search(None, "SINCE", since)
+            return set(data[0].split()) if status == "OK" and data and data[0] else set()
+
+        return [parse_mail(raw) for raw in self._read(search, days, max_mails)]
+
+    def _read(self, search, days: int, max_mails: int) -> list[bytes]:
+        """Belépés, beérkezett levelek csak olvasásra, keresés; a legújabb levelek nyers alakja."""
         if not self.address or not self.password or not self.host:
             raise MailboxError("Add meg az e-mail-címet és az alkalmazásjelszót.")
         try:
@@ -144,22 +216,15 @@ class ImapInbox:
                     "és az IMAP legyen engedélyezve."
                 ) from exc
             connection.select("INBOX", readonly=True)  # csak olvasás: semmi nem lesz olvasottnak jelölve
-            since = _imap_date(date.today() - timedelta(days=self.days))
-            ids: set[bytes] = set()
-            for sender in self.senders:
-                status, data = connection.search(None, "FROM", f'"{sender}"', "SINCE", since)
-                if status == "OK" and data and data[0]:
-                    ids.update(data[0].split())
-            newest = sorted(ids, key=int, reverse=True)[: self.max_mails]
-            mails: list[AlertEmail] = []
+            since = _imap_date(date.today() - timedelta(days=days))
+            newest = sorted(search(connection, since), key=int, reverse=True)[:max_mails]
+            raws: list[bytes] = []
             for message_id in newest:
                 status, data = connection.fetch(message_id, "(BODY.PEEK[])")
                 raw = next((part[1] for part in data or [] if isinstance(part, tuple)), None)
-                if status != "OK" or not raw:
-                    continue
-                message = email.message_from_bytes(raw, policy=email.policy.default)
-                mails.append(AlertEmail(str(message.get("From", "")), str(message.get("Subject", "")), _text_of(message)))
-            return mails
+                if status == "OK" and raw:
+                    raws.append(raw)
+            return raws
         except MailboxError:
             raise
         except (OSError, imaplib.IMAP4.error) as exc:

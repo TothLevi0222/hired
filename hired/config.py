@@ -62,6 +62,13 @@ MAIL_SENDERS = [
 ]
 MAIL_DAYS = int(os.getenv("HIRED_MAIL_DAYS", "14"))
 
+# Interjúfigyelő: ennyi percenként nézi át a saját postafiókot (amíg a HIRED fut); 0 = csak gombnyomásra.
+INTERVIEW_POLL_MINUTES = float(os.getenv("HIRED_INTERVIEW_POLL_MINUTES", "15"))
+# Az utolsó ennyi nap leveleit nézi (feladótól függetlenül, csak olvasásra).
+INTERVIEW_DAYS = int(os.getenv("HIRED_INTERVIEW_DAYS", "14"))
+# A felismert interjúk helye ezen a gépen (személyes adat: nincs verziókezelve).
+INTERVIEW_STORE = ROOT / "data" / "local" / "interjuk.json"
+
 # A HIRED csak ezeken a host-neveken válaszol (DNS-rebinding ellen). Vesszővel elválasztva.
 ALLOWED_HOSTS = [
     host.strip()

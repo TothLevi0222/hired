@@ -16,16 +16,54 @@
       </div>
       <div class="hero-side">
         <span id="mode" class="mode" title="Melyik motor fut az ügynökök mögött">…</span>
+        <button id="interviews-open" class="key-button" type="button" title="A postafiókodban talált állásinterjúk és a naptár">Interjúk <span id="interviews-count" class="count" hidden></span></button>
         <button id="key-open" class="key-button" type="button" title="Saját API-kulcs megadása">API-kulcs</button>
       </div>
     </div>
   </header>
 
+  <dialog id="interviews-dialog" class="key-dialog wide">
+    <form method="dialog">
+      <h2>Állásinterjúk</h2>
+      <p class="hint">Amíg a HIRED fut, <span id="interviews-poll">időközönként</span> átnézi a saját postafiókod utolsó két
+        hetének leveleit (<b>csak olvasásra</b>), és a felismert interjúkat naptárba teszi. Magától csak az kerül a naptárba,
+        aminek az időpontja szó szerint szerepel a levélben vagy a csatolt meghívóban; a többit itt hagyhatod jóvá.</p>
+      <div class="row interviews-row">
+        <select id="interviews-source" class="source-select" title="Melyik postafiók interjúi">
+          <option value="mailbox">saját postafiók</option>
+          <option value="demo">demó-postafiók</option>
+        </select>
+        <button id="interviews-scan" class="button primary small" type="button">Átnézés most</button>
+        <button id="interviews-mailbox" class="button small" type="button">Postafiók beállítása…</button>
+      </div>
+      <p id="interviews-status" class="hint note"></p>
+      <p id="interviews-error" class="error"></p>
+      <ul id="interviews-list" class="interviews-list"></ul>
+      <details class="key-advanced">
+        <summary>Feliratkozás a naptárra (magától frissül)</summary>
+        <p class="hint">Add hozzá ezt a címet a naptáradhoz internetes naptárként vagy előfizetésként. Ezután minden
+          új interjú, átütemezés és lemondás magától megjelenik benne (amíg a HIRED fut ezen a gépen).</p>
+        <div class="row interviews-row">
+          <input id="interviews-feed" type="text" readonly spellcheck="false">
+          <button id="interviews-copy" class="button small" type="button">Másolás</button>
+        </div>
+        <p class="hint">Apple Naptár: Fájl → Új naptár-előfizetés. Klasszikus asztali Outlook: Naptár hozzáadása → Internetről.
+          Thunderbird: Új naptár → A hálózaton. A Google Naptár és a webes Outlook nem éri el a gépeden futó HIRED-et:
+          oda interjúnként a „Google Naptár” vagy az „.ics” gombbal kerül be, vagy a teljes naptár egy fájlban:
+          <a id="interviews-download" href="/api/interviews.ics" download="hired-interjuk.ics">összes interjú (.ics)</a>.</p>
+      </details>
+      <div class="key-actions">
+        <button class="button" value="cancel">Bezárás</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="mailbox-dialog" class="key-dialog">
     <form method="dialog">
       <h2>Saját postafiók</h2>
-      <p class="hint">A HIRED a LinkedIn-állásértesítőidet olvassa ki az utolsó két hétből, <b>csak olvasásra</b>:
-        nem jelöl olvasottnak, nem töröl és nem küld semmit. Gmailnél <b>alkalmazásjelszó</b> kell
+      <p class="hint">A HIRED a LinkedIn-állásértesítőidet olvassa ki az utolsó két hétből, az interjúfigyelő pedig
+        ugyanebből az időszakból az interjúmeghívókat keresi; mindkettő <b>csak olvasásra</b>:
+        nem jelöl olvasottnak, nem töröl és nem küld semmit. A modell csak az interjúra utaló leveleket látja. Gmailnél <b>alkalmazásjelszó</b> kell
         (Google-fiók → Biztonság → Kétlépcsős azonosítás → Alkalmazásjelszavak), nem a fiók jelszava.</p>
       <label class="field">E-mail-cím
         <input id="mailbox-address" type="text" autocomplete="off" spellcheck="false" placeholder="pl. valaki@gmail.com">

@@ -105,6 +105,16 @@ Mock módban minden demó-önéletrajzot minden demóhirdetéssel végigfuttat (
 
 A láthatatlan tartalmat (HTML-megjegyzés, nulla szélességű karakterek) a HIRED a feldolgozás előtt eldobja: a felhasználó nem látja, a modell viszont igen, ezért tipikus rejtett promptinjekció.
 
+## Interjúfigyelő: állásinterjúk a naptárba
+
+Ha be van állítva a saját postafiók, a HIRED – amíg fut – **15 percenként** átnézi az utolsó két hét leveleit (bármelyik feladótól, **csak olvasásra**), és a felismert állásinterjúkat naptárba teszi. A fejléc **Interjúk** gombja mutatja a listát; az **Átnézés most** gomb kézzel is elindítja, a demó-postafiókon (`data/demo/interview_inbox/`) kulcs nélkül is kipróbálható.
+
+- **Előszűrés helyben:** a modell csak azokat a leveleket látja, amelyekben interjúról lehet szó (interjú, interview, elbeszélgetés…); az állásértesítők és a postafiók többi levele nem jut el hozzá. Egy levelet csak egyszer néz meg.
+- **Tényvédelem:** ha a levélhez naptármeghívó (.ics) tartozik, abból jön az időpont. Különben a modellnek szó szerint idéznie kell a mondatot, amelyben az időpont áll, és a kód ellenőrzi, hogy az idézet a levélben van, és a dátum (a „jövő kedden” típusú napneveket is beleértve) meg az óra abból jön. Ha nem, az interjú **ellenőrizendő** marad, és csak jóváhagyás után kerül a naptárba.
+- **Átütemezés, lemondás, időpontválasztás:** az új időpont a régi esemény helyére kerül, a lemondott interjú „LEMONDVA” lesz, ha pedig időpontot kell választani, az a listában jelenik meg, a naptárban nem.
+- **Naptár:** a `/api/interviews.ics` feedre az Apple Naptár, a klasszikus asztali Outlook és a Thunderbird fel tud iratkozni, és magától frissül (emlékeztető egy nappal és egy órával előtte). A Google Naptár és a webes Outlook nem éri el a gépen futó HIRED-et: oda interjúnként a **Google Naptár** gombbal vagy az .ics-fájllal kerül be. Közvetlen Google-naptárírás azért nincs, mert az – a Gmail-MCP-hez hasonlóan – felhasználónként saját OAuth-alkalmazást kívánna.
+- A felismert interjúk csak ezen a gépen vannak (`data/local/interjuk.json`, nincs verziókezelve). Beállítás: `HIRED_INTERVIEW_POLL_MINUTES` (0 = csak gombnyomásra), `HIRED_INTERVIEW_DAYS`.
+
 ## Felépítés
 
 ```
@@ -120,6 +130,7 @@ hired/
     critic.py          HR-kritikus – szempontonkénti 1–10 pont
     proofreader.py     nyelvi ellenőr – helyesírás, nyelvtan, központozás, fordítás minden végleges anyagon; üres címek ki
     cv_interviewer.py  önéletrajz-interjú – chatbot azoknak, akiknek még nincs önéletrajzuk
+    interview_finder.py interjúfigyelő – interjúmeghívó felismerése, időpont kiolvasása és kódszintű ellenőrzése
   rubrics.py         a kritikus szempontrendszere szintenként
   models.py          az ügynökök közti adatszerkezetek (= a modell kimeneti sémái)
   llm.py             közös LLM-réteg (univerzális OpenAI-kompatibilis / OmniRoute / Claude, mock tartalék), promptinjekció elleni szabály minden ügynöknél
@@ -127,14 +138,15 @@ hired/
   keycheck.py        a kulcs beállítása és élő kipróbálása (kulcs_beallitas.bat)
   mock_llm.py        szabályalapú helyettesítő ügynökök
   sources.py         honnan jönnek az értesítő e-mailek (demó-postafiók / saját postafiók IMAP-on, csak olvasás)
+  interviews.py      interjúfigyelő: háttérfigyelés, átütemezés/lemondás, naptárfeed (.ics), Google Naptár-link
   docx_export.py     Word-letöltés (Markdown → .docx)
   evaluate.py        mérhető kiértékelés és promptinjekció-teszt (mock vagy éles)
   browser.py         oldal megnyitása (Playwright vagy HTTP), pillanatkép; SSRF-védelem (minden kérés és átirányítás ellenőrzése), robots.txt
   cv_parser.py       önéletrajz beolvasása adatvesztés nélkül; PDF (kéthasábos is) és Word (.docx) → Markdown
   server.py          FastAPI: REST + élő eseményfolyam (SSE), méretkorlátok, Host-ellenőrzés
 web/                 a felület (sima HTML/CSS/JS, build nélkül)
-data/demo/           tíz kitalált önéletrajz (informatika, egészségügy, mérnöki, szakmunka, kereskedelem, pénzügy, oktatás), demó-postafiók, elmentett hirdetések
-tests/               263 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
+data/demo/           tíz kitalált önéletrajz (informatika, egészségügy, mérnöki, szakmunka, kereskedelem, pénzügy, oktatás), demó-postafiók, demó interjú-postafiók, elmentett hirdetések
+tests/               275 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
 beadas/              a kurzus leadandó anyagai, leadásonként egy mappában
 docs/                VALTOZASNAPLO.md – mi változott és mikor, a legújabb felül
 ```

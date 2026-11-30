@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
-from . import config, keycheck, orchestrator
+from . import config, interviews, keycheck, orchestrator
 from .agents import browser_scout, cv_formatter, cv_interviewer, proofreader
 from .browser import PROFESSION_REGIONS, BrowserError, check_url, make_browser, profession_search_url
 from .models import SearchFilters
@@ -39,6 +39,22 @@ mailbox: ImapInbox | None = (
 )
 runs: dict[str, orchestrator.Run] = {}
 _background: set[asyncio.Task] = set()
+# Interjúfigyelő: a saját postafiók interjúi ezen a gépen tárolva, a demóé csak a memóriában.
+interview_store = interviews.InterviewStore(config.INTERVIEW_STORE)
+demo_interviews = interviews.InterviewStore(None)
+DEMO_INTERVIEW_INBOX = config.DATA_DIR / "interview_inbox"
+
+
+def _mailbox_fetch():
+    """A saját postafiók friss leveleinek olvasója (None, ha nincs beállítva)."""
+    box = mailbox
+    return None if box is None else (lambda: box.fetch_recent(config.INTERVIEW_DAYS))
+
+
+def _spawn(coroutine) -> None:
+    task = asyncio.create_task(coroutine)
+    _background.add(task)
+    task.add_done_callback(_background.discard)
 
 
 @asynccontextmanager
@@ -46,10 +62,15 @@ async def lifespan(_app: FastAPI):
     # Az OmniRoute (újra)indítás utáni első kérése beragad: a háttérben „bemelegítjük”, hogy ne a
     # felhasználó első keresése akadjon el. Az indulást nem tartja fel.
     if hasattr(llm, "warm_up"):
-        task = asyncio.create_task(llm.warm_up())
-        _background.add(task)
-        task.add_done_callback(_background.discard)
+        _spawn(llm.warm_up())
+    watcher = None
+    if config.INTERVIEW_POLL_MINUTES > 0:
+        watcher = asyncio.create_task(
+            interviews.watch(interview_store, _mailbox_fetch, lambda: llm, config.INTERVIEW_POLL_MINUTES)
+        )
     yield
+    if watcher is not None:
+        watcher.cancel()
 
 
 app = FastAPI(title="HIRED", lifespan=lifespan)
@@ -264,6 +285,105 @@ async def set_mailbox(settings: MailboxSettings, request: Request) -> dict:
         )
         saved = True
     return {"ok": True, "address": candidate.address, "found": len(mails), "days": candidate.days, "saved": saved}
+
+
+# --- interjúfigyelő ------------------------------------------------------------------------------
+# A felismert interjúk listája, kézi átnézés, jóváhagyás/elvetés és a naptárfeed (.ics). A feedre
+# feliratkozva (Apple Naptár, Thunderbird, asztali Outlook) a naptár magától frissül.
+
+class InterviewSource(BaseModel):
+    source: str = Field("mailbox", max_length=20)  # mailbox | demo
+
+
+def _interview_store(source: str) -> interviews.InterviewStore:
+    if source == "demo":
+        return demo_interviews
+    if source == "mailbox":
+        return interview_store
+    raise HTTPException(status_code=422, detail="Ismeretlen forrás.")
+
+
+def _interview_state(source: str) -> dict:
+    store = _interview_store(source)
+    return {
+        "items": [interviews.public(item) for item in store.visible()],
+        "last_scan": store.last_scan,
+        "last_error": store.last_error,
+        "mailbox": mailbox.address if mailbox else "",
+        "poll_minutes": config.INTERVIEW_POLL_MINUTES if source == "mailbox" else 0,
+        "feed_path": f"/api/interviews.ics?source={source}",
+    }
+
+
+@app.get("/api/interviews")
+def list_interviews(source: str = "mailbox") -> dict:
+    return _interview_state(source)
+
+
+@app.post("/api/interviews/scan")
+async def scan_interviews(body: InterviewSource, request: Request) -> dict:
+    """Kézi átnézés (a háttérfigyelő mellett): a saját postafiók vagy a demó-postafiók."""
+    _own_page_only(request)
+    store = _interview_store(body.source)
+    if body.source == "demo":
+        fetch = interviews_demo_inbox().fetch_recent
+    else:
+        fetch = _mailbox_fetch()
+        if fetch is None:
+            raise HTTPException(status_code=422, detail="Előbb állítsd be a saját postafiókot.")
+    try:
+        summary = await interviews.scan(store, fetch, llm)
+    except MailboxError as exc:
+        return {"ok": False, "message": str(exc), **_interview_state(body.source)}
+    return {"ok": True, "checked": summary["checked"], "candidates": summary["candidates"],
+            "changed": summary["changed"], **_interview_state(body.source)}
+
+
+def interviews_demo_inbox() -> FixtureInbox:
+    return FixtureInbox(DEMO_INTERVIEW_INBOX)
+
+
+@app.post("/api/interviews/{item_id}/{action}")
+async def update_interview(item_id: str, action: str, body: InterviewSource, request: Request) -> dict:
+    """Ellenőrizendő interjú felvétele a naptárba, vagy téves találat elvetése."""
+    _own_page_only(request)
+    store = _interview_store(body.source)
+    async with store.lock:
+        item = store.get(item_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Nincs ilyen interjú.")
+        if action == "confirm":
+            if not item.get("start"):
+                raise HTTPException(status_code=422, detail="Ehhez az interjúhoz nincs időpont.")
+            item.update(status=interviews.IN_CALENDAR, note="Jóváhagytad.", sequence=item.get("sequence", 0) + 1)
+        elif action == "dismiss":
+            item.update(status=interviews.DISMISSED, sequence=item.get("sequence", 0) + 1)
+        else:
+            raise HTTPException(status_code=404, detail="Ismeretlen művelet.")
+        store.save()
+    return _interview_state(body.source)
+
+
+_ICS_HEADERS = {"Cache-Control": "no-cache"}
+
+
+@app.get("/api/interviews.ics")
+def interviews_feed(source: str = "mailbox") -> Response:
+    """Naptárfeed: a naptárba felvett (és a lemondott) interjúk."""
+    store = _interview_store(source)
+    feed = interviews.to_ics([item for item in store.visible() if interviews.in_feed(item)])
+    return Response(content=feed, media_type="text/calendar; charset=utf-8",
+                    headers={**_ICS_HEADERS, "Content-Disposition": 'inline; filename="hired-interjuk.ics"'})
+
+
+@app.get("/api/interviews/{item_id}.ics")
+def interview_event(item_id: str, source: str = "mailbox") -> Response:
+    """Egyetlen interjú .ics-fájlként: megnyitva bármelyik naptár felveszi."""
+    item = _interview_store(source).get(item_id)
+    if item is None or not item.get("start") or item["status"] == interviews.DISMISSED:
+        raise HTTPException(status_code=404, detail="Nincs ilyen interjú.")
+    return Response(content=interviews.to_ics([item]), media_type="text/calendar; charset=utf-8",
+                    headers={**_ICS_HEADERS, "Content-Disposition": f'attachment; filename="interju-{item_id}.ics"'})
 
 
 class DocxRequest(BaseModel):
