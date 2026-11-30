@@ -20,3 +20,6 @@ desktop.ini
 
 # A dokumentáló munkamenet helyi állapota (munkamenet-azonosítók)
 .claude/dokumentalo/allapot.md
+
+# A demónap lezajlott: az anyagai csak helyben maradnak, a GitHubra nem kellenek.
+beadas/3_demonap/
