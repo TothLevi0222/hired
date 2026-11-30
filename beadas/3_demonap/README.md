@@ -35,7 +35,7 @@ A HIRED egy többügynökös jelentkezés-asszisztens. A felhasználó megadja a
 5. tényellenőr;
 6. HR-kritikus.
 
-Az író, a tényellenőr és a kritikus hurokban fut: legfeljebb 3 kör, vagy amíg a pontszám el nem éri a 8-at. A legfontosabb elv, hogy **a HIRED soha nem tesz kitalált tapasztalatot az anyagba**. Ezt a tényellenőr modell és több kódszintű őr együtt biztosítja.
+Az író, a tényellenőr és a kritikus hurokban fut: legfeljebb 3 kör (+1 javító kör), vagy amíg a pontszám el nem éri a 8-at. A legfontosabb elv, hogy **a HIRED ne tegyen kitalált tapasztalatot az anyagba**. Ezt a tényellenőr modell és több kódszintű őr együtt védi: a kódszintű őrök (pl. hiányzó követelmény, kitalált elérhetőség) a modelltől függetlenül mindig érvényesülnek, a többit a tényellenőr modell szűri – ezért a kész anyagot beküldés előtt érdemes átnézni.
 
 **Indítás:** `uv sync`, majd `uv run python -m uvicorn hired.server:app --port 8000` (Windowson `start_hired.bat`), és <http://localhost:8000>. API-kulcs nélkül mock módban fut. Tesztek: `uv run python -m pytest` (191 teszt).
 
