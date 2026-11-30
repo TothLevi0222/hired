@@ -2,7 +2,7 @@
 
 Mi változott és mikor, a legújabb felül. A „Folyamatban” rész a még nem commitolt munkát mutatja, a dátumos részek a git-előzményekből készülnek (zárójelben a commit).
 
-_Utolsó frissítés: 2026-11-30 18:29_
+_Utolsó frissítés: 2026-11-30 22:49_
 
 ## Folyamatban (még nincs commitolva)
 
@@ -10,6 +10,15 @@ Jelenleg nincs.
 
 ## 2026-11-30
 
+- **Interjúfigyelő: állásinterjúk a naptárba** (`5352d57`): a HIRED a postafiókból felismeri az állásinterjú-meghívókat, és naptárba (.ics) teszi őket.
+  - **Felület:** új „Interjúk” gomb a fejlécben, mellette a közelgő interjúk száma. A listában látszik az állapot (naptárban / ellenőrizendő / időpontot kell választani / lemondva), az időpont, a helyszín, az online link és az idézet a levélből. Interjúnként Google Naptár-link és .ics-letöltés; az ellenőrizendőknél „Felvétel a naptárba”, mindegyiknél „Elvetés”. „Átnézés most” gomb, saját vagy demó-postafiók, és a feliratkozható naptárfeed címe.
+  - **Háttérfigyelés:** ha be van állítva a saját postafiók, a HIRED, amíg fut, 15 percenként átnézi az utolsó 14 nap leveleit (IMAP, csak olvasás). A meghívó bárkitől jöhet, nem csak a LinkedIntől. A modell csak a helyi kulcsszavas előszűrésen átjutott leveleket látja, és mindegyiket csak egyszer.
+  - **Tényvédelem:** ha a levélhez naptármeghívó (.ics) tartozik, abból jön az időpont. Különben a modellnek szó szerint idéznie kell a mondatot, és a kód ellenőrzi, hogy az idézet a levélben van, és a dátum (a napnév is) meg az óra abból jön. Ha nem, az interjú „ellenőrizendő” marad, és nem kerül magától a naptárba.
+  - **Átütemezés és lemondás:** átütemezésnél ugyanaz a naptáresemény frissül; a lemondott interjú „LEMONDVA” előtaggal, lemondott állapotban marad a naptárban. Az időpontválasztást kérő levél csak a listában jelenik meg; az elutasítás, a hírlevél és a LinkedIn-értesítő kimarad.
+  - **Naptárak:** a feedre az Apple Naptárban, a klasszikus Outlookban és a Thunderbirdben fel lehet iratkozni, és magától frissül. A Google Naptár nem éri el a saját gépen futó HIRED-et, oda a link vagy az .ics-letöltés visz.
+  - **Végpontok:** `GET /api/interviews?source=mailbox|demo`, `POST /api/interviews/scan`, `POST /api/interviews/{id}/confirm` és `/dismiss`, `GET /api/interviews.ics`, `GET /api/interviews/{id}.ics`.
+  - **Környezeti változók:** `HIRED_INTERVIEW_POLL_MINUTES` (alapból 15; 0 = csak gombnyomásra) és `HIRED_INTERVIEW_DAYS` (alapból 14). A felismert interjúk helyben, a `data/local/interjuk.json`-ban vannak; ez személyes adat, a `.gitignore` kizárja.
+  Fájlok: új `hired/agents/interview_finder.py`, `hired/interviews.py`, `tests/test_interviews.py` (12 teszt), `data/demo/interview_inbox/` (6 kitalált demólevél); módosult `hired/sources.py`, `hired/models.py`, `hired/mock_llm.py`, `hired/config.py`, `hired/server.py`, `web/`, `.gitignore`, `.env.example`, `README.md`.
 - **Önéletrajz-interjú: ékezet nélkül beírt válaszok** (`62b0141`): ha a felhasználó ékezet nélkül válaszol („nemeth reka, szeged”), egy rövid modellhívás ékezetesíti a választ, mielőtt az interjúhoz kerülne („Németh Réka, Szeged”). A kód ellenőrzi, hogy csak ékezet és kis-nagybetű változott, az e-mail-cím, a link és a számok pedig betűre azonosak maradtak; ha nem, az eredeti válasz marad. A `POST /api/cv/chat` válasza új, nem kötelező mezőt kapott (`accented_user_text`); a böngésző az ékezetes változatot tárolja tovább a beszélgetésben. A jóváhagyó jelölőnégyzet szövege a nevek helyes (ékezetes) írását is kéri.
 - **Önéletrajz-interjú: szigorúbb tényvédelem és lezárás** (`62b0141`): a nyelvlista egy tételének szavai egy tagmondatból jönnek (így a „német alapfok” mellé nem csúszhat át egy máshonnan vett „nyelvvizsga”); a folyó szöveg mondatszűrője szigorúbb, és nem vág rövidítésnél („Zrt.-nél”). Kétszeri „kész” után, vagy ha minden témán végigértek, a bot lezárja az interjút. Ha a modell tartósan nem érhető el, a szabályalapú tartalék-önéletrajz minden körben bővül (korábban az első állapotban megállt).
   Fájlok: `hired/agents/cv_interviewer.py`, `hired/server.py`, `web/app.js`, `web/index.html`, `tests/test_cv_interview.py`.
@@ -26,7 +35,7 @@ Jelenleg nincs.
 - **Pontosabb elérhetőség- és elírás-felismerés** (`3c9936b`): a pénzösszeg („+1 500 000 000 Ft”, HUF, EUR, %) nem telefonszám; a városrész („Kőbánya” → Budapest) és az elöl álló megye nem számít elírásnak.
 - **Tisztább levél törlések után** (`c8579d5`): ha a záró ellenőrzés sok kitalált állítást töröl, legfeljebb egy üres sor marad.
 - **Leadandó dokumentumok** (`421cf62`, `f261100`, `903a728`, `62b3365`, `c092e0b`, `816982c`): az audit használati része és a demónapi változáslista naprakész; a nyilvános repó miatt a csapattagok e-mail-címe kikerült; a PR-hivatkozás kitöltve (project-noemi/agents#844); PDF-export a projektmag szövegéből, az auditból, a demónapi README-ből, a diákból és a tervdokumentumból.
-- Tesztek: 191 → 263.
+- Tesztek: 191 → 275.
 
 ## 2026-11-29
 
