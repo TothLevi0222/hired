@@ -2,7 +2,7 @@
 
 **H**opefully **I**'ll **R**eally be **E**mploye**D** – többügynökös jelentkezés-asszisztens álláskeresőknek
 
-**Pull request (PTE0.4):** [PR-hivatkozás] a project-noemi/agents repóban
+**Pull request (PTE0.4):** https://github.com/project-noemi/agents/pull/844 (a project-noemi/agents repóban) · forráskód: https://github.com/TothLevi0222/hired
 
 Mellékletek: a bemutató diái (`HIRED_demonap.pptx`) és a végleges dokumentáció (`biztonsagi_audit_es_dokumentacio.md`: telepítés, használat, korlátok, biztonsági audit).
 

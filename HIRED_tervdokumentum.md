@@ -152,4 +152,4 @@ A projekt két hétre oszlik el (2026. november 16–30.), a végleges beadás n
 
 ## 6. Pull request (PTE0.4)
 
-A csapat pull requestje a project-noemi/agents repóban: **[PR-hivatkozás – még nincs elkészítve]**
+A csapat pull requestje a project-noemi/agents repóban: **https://github.com/project-noemi/agents/pull/844**

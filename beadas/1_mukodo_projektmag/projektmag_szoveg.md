@@ -2,7 +2,9 @@
 
 ## 1. Pull request
 
-A csapat pull requestje a project-noemi/agents repóban: **[PR-hivatkozás]**
+A csapat pull requestje a project-noemi/agents repóban: **https://github.com/project-noemi/agents/pull/844**
+
+A HIRED forráskódja: https://github.com/TothLevi0222/hired
 
 ## 2. A csapat és az eddigi hozzájárulások
 
