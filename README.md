@@ -2,7 +2,7 @@
 
 **H**opefully **I**'ll **R**eally be **E**mploye**D** – többügynökös jelentkezés-asszisztens álláskeresőknek.
 
-Ha még nincs önéletrajzod, az **„Önéletrajz készítése beszélgetéssel”** gombbal a HIRED témánként kikérdez (név, elérhetőség, cél, tanulmányok, tapasztalat, projektek, készségek, nyelvek), a részletekre is rákérdez (feladatok, eszközök, időszak), és a válaszaidból élő előnézettel, igényesen megfogalmazott önéletrajzot állít össze. Megfogalmazni szabad, új adatot hozzáadni nem: a kód minden körben ellenőrzi, hogy a számok, az elérhetőségek, a nevek, a technológiák, a tulajdonság- és szintszavak, a tételek címsorai, a készség- és nyelvlista, valamint a folyó szöveg mondatai a te válaszaidból jönnek-e. Ha valami nem onnan jön, a modell egyszer visszakapja javításra, utána a kód kiveszi, és a chat megmutatja, mit vett ki. A kész önéletrajzot jóvá kell hagynod, mielőtt a HIRED használná, vagy letölthetnéd. A PDF-, Word- és Markdown-feltöltés ugyanúgy megmarad.
+Ha még nincs önéletrajzod, az **„Önéletrajz készítése beszélgetéssel”** gombbal a HIRED témánként kikérdez (név, elérhetőség, cél, tanulmányok, tapasztalat, projektek, készségek, nyelvek), a részletekre is rákérdez (feladatok, eszközök, időszak), és a válaszaidból élő előnézettel, igényesen megfogalmazott önéletrajzot állít össze. Megfogalmazni szabad, új adatot hozzáadni nem: a kód minden körben ellenőrzi, hogy a számok, az elérhetőségek, a nevek, a technológiák, a tulajdonság- és szintszavak, a tételek címsorai, a készség- és nyelvlista, valamint a folyó szöveg mondatai a te válaszaidból jönnek-e. Ha valami nem onnan jön, a modell egyszer visszakapja javításra, utána a kód kiveszi, és a chat megmutatja, mit vett ki. Ha ékezet nélkül válaszolsz, a HIRED ékezetesíti a választ (csak az ékezet és a kis-nagybetű változhat, az elérhetőség és a számok nem). Ha kétszer egymás után azt írod, „kész”, vagy minden témán végigértetek, a HIRED lezárja az interjút. A kész önéletrajzot jóvá kell hagynod, mielőtt a HIRED használná, vagy letölthetnéd. A PDF-, Word- és Markdown-feltöltés ugyanúgy megmarad.
 
 Bemásolod az álláshirdetést és az önéletrajzodat, és kapsz egy hirdetéshez igazított önéletrajzot, egy motivációs levelet, egy hiánylistát és körönkénti toborzói pontszámot. A részletes terv: [HIRED – projektösszefoglaló.pdf](HIRED%20–%20projektösszefoglaló.pdf).
 
@@ -134,7 +134,7 @@ hired/
   server.py          FastAPI: REST + élő eseményfolyam (SSE), méretkorlátok, Host-ellenőrzés
 web/                 a felület (sima HTML/CSS/JS, build nélkül)
 data/demo/           tíz kitalált önéletrajz (informatika, egészségügy, mérnöki, szakmunka, kereskedelem, pénzügy, oktatás), demó-postafiók, elmentett hirdetések
-tests/               250 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
+tests/               263 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
 beadas/              a kurzus leadandó anyagai, leadásonként egy mappában
 docs/                VALTOZASNAPLO.md – mi változott és mikor, a legújabb felül
 ```

@@ -395,6 +395,8 @@ async def cv_chat(request: CvChatRequest) -> dict:
         if message.role not in ("bot", "user"):
             raise HTTPException(status_code=422, detail="Ismeretlen üzenettípus.")
         message.text = orchestrator.strip_hidden(message.text)
+    last = request.messages[-1] if request.messages else None
+    typed = last.text if last is not None and last.role == "user" else None
     try:
         turn, note = await asyncio.wait_for(
             cv_interviewer.chat_turn(llm, request.messages, request.cv_markdown), timeout=CV_CHAT_TIMEOUT
@@ -403,7 +405,11 @@ async def cv_chat(request: CvChatRequest) -> dict:
         turn, note = await cv_interviewer.fallback_turn(
             request.messages, request.cv_markdown, str(exc) or type(exc).__name__
         )
-    return {**turn.model_dump(), "note": note}
+    response = {**turn.model_dump(), "note": note}
+    # Az ékezet nélkül beírt válasz ékezetes alakja: a böngésző ezt tárolja tovább a beszélgetésben.
+    if typed is not None and last.text != typed:
+        response["accented_user_text"] = last.text
+    return response
 
 
 @app.get("/api/postings/{job_id}")

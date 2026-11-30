@@ -9,9 +9,12 @@ from fastapi.testclient import TestClient
 from hired import config, server
 from hired.agents import cv_interviewer
 from hired.agents.cv_interviewer import (
+    AccentedText,
     CvChatMessage,
     chat_turn,
     format_phones,
+    needs_accents,
+    same_letters,
     phone_key,
     remove_unconfirmed,
     unconfirmed,
@@ -202,6 +205,43 @@ def test_embellished_sentences_and_inverted_meaning_are_detected():
     assert "riportokon" not in cleaned and "pandasnélkül" not in cleaned
 
 
+def test_language_level_cannot_move_to_another_language():
+    """Éles próba (gpt-oss-20b): „angol középfokú nyelvvizsga B2, német alapfok” → „Német: alapfokú
+    nyelvvizsga”. Minden szót mondott a felhasználó, de a nyelvvizsga az angolé volt."""
+    said = "angol középfokú nyelvvizsga B2, német alapfok"
+    cv = "## Nyelvek\n- Angol: B2 – középfokú nyelvvizsga\n- Német: alapfokú nyelvvizsga\n"
+    found = unconfirmed(cv, said)
+    assert found == [("item", "Német: alapfokú nyelvvizsga")]
+    assert remove_unconfirmed(cv, found) == "## Nyelvek\n- Angol: B2 – középfokú nyelvvizsga"
+    assert unconfirmed("## Nyelvek\n- Angol – B2, középfokú nyelvvizsga\n- Német – alapfok\n", said) == []
+
+
+def test_half_invented_summary_sentence_is_detected():
+    """Éles próba: a mondat fele a felhasználóé, a másik fele a modellé – ez sem maradhat."""
+    sentence = (
+        "Gazdaságinformatikusként adatrögzítőként dolgoztam a Pick Szeged Zrt.-nél, ahol rengeteg "
+        "adatkezelő feladatot végeztem Excel és bizonyítékok elemzésével."
+    )
+    cv = WRITTEN.replace("Szeretek számokkal dolgozni", sentence + " Szeretek számokkal dolgozni")
+    assert ("sentence", sentence) in unconfirmed(cv, SAID)
+
+
+@pytest.mark.anyio
+async def test_saying_done_twice_ends_the_interview():
+    class _NeverDone(_ScriptedLLM):
+        async def structured(self, *, agent, inputs, **_kwargs):
+            if agent == "accent_restorer":
+                return AccentedText(text=inputs["text"])
+            return CvChatTurn(reply="Még valami?", topic="egyeb", cv_markdown="# Kiss Anna\n", done=False)
+
+    messages = MESSAGES + [CvChatMessage(role="bot", text="Egyéb?", topic="egyeb"), CvChatMessage(role="user", text="kész")]
+    turn, _ = await chat_turn(_NeverDone("# Kiss Anna\n"), list(messages), "")
+    assert not turn.done  # egyszer még kérdezhet
+    messages += [CvChatMessage(role="bot", text="Még valami?", topic="egyeb"), CvChatMessage(role="user", text="kesz")]
+    turn, _ = await chat_turn(_NeverDone("# Kiss Anna\n"), list(messages), "")
+    assert turn.done and turn.topic == "kesz" and "jóváhagy" in turn.reply
+
+
 def test_headings_and_skill_lists_must_use_the_users_words():
     cv = (WRITTEN.replace("(2022–2025)", "(2022–2025, kitüntetéses diploma)")
           .replace("- Irodai szoftverek: Excel, Power BI", "- Irodai szoftverek: Excel, Power BI, Word")
@@ -231,6 +271,8 @@ class _ScriptedLLM:
         self.inputs: list[dict] = []
 
     async def structured(self, *, agent, inputs, **_kwargs):
+        if agent == "accent_restorer":
+            return AccentedText(text=inputs["text"])
         self.inputs.append(inputs)
         cv = self.drafts.pop(0) if len(self.drafts) > 1 else self.drafts[0]
         return CvChatTurn(reply="Mi a következő?", topic="cel", cv_markdown=cv, done=False)
@@ -272,6 +314,74 @@ async def test_invented_fact_that_stays_is_removed_and_reported():
     assert "nem te mondtad" in note and "„Megbízható”" in note and "„5”" in note
 
 
+# --- ékezetek ---------------------------------------------------------------------------------
+
+
+def test_accentless_answers_are_recognised():
+    assert needs_accents("nemeth reka, szeged")
+    assert not needs_accents("Németh Réka")  # már ékezetes
+    assert not needs_accents("nincs") and not needs_accents("kész")
+    assert not needs_accents("12")  # nincs benne szó
+
+
+@pytest.mark.parametrize(
+    "accented, ok",
+    [
+        ("Németh Réka, reka.nemeth@example.com, 06301234567, Szeged", True),
+        ("Németh Réka, réka.németh@example.com, 06301234567, Szeged", False),  # az e-mail-cím nem változhat
+        ("Németh Réka, reka.nemeth@example.com, 06301234568, Szeged", False),  # a szám sem
+        ("Németh Réka, reka.nemeth@example.com, 06301234567, Szeged város", False),  # új szó
+        ("Németh Rita, reka.nemeth@example.com, 06301234567, Szeged", False),  # más név
+    ],
+)
+def test_accent_restoration_may_only_add_accents(accented, ok):
+    assert same_letters("nemeth reka, reka.nemeth@example.com, 06301234567, szeged", accented) is ok
+
+
+class _AccentLLM:
+    """„Modell”: az ékezetesítő a megadott szöveget adja, az interjú a kapott beszélgetésből dolgozik."""
+
+    mode = "test"
+    model = "test"
+
+    def __init__(self, accented: str) -> None:
+        self.accented = accented
+        self.conversations: list[str] = []
+
+    async def structured(self, *, agent, inputs, **_kwargs):
+        if agent == "accent_restorer":
+            return AccentedText(text=self.accented)
+        self.conversations.append(inputs["conversation"])
+        return CvChatTurn(reply="Elérhetőség?", topic="elerhetoseg", cv_markdown="# Németh Réka\n", done=False)
+
+
+@pytest.mark.anyio
+async def test_accentless_answer_is_accented_before_the_interview():
+    llm = _AccentLLM("Németh Réka")
+    messages = [CvChatMessage(role="bot", text="Neved?", topic="nev"), CvChatMessage(role="user", text="nemeth reka")]
+    turn, note = await chat_turn(llm, messages, "")
+    assert messages[-1].text == "Németh Réka" and "Németh Réka" in llm.conversations[0]
+    assert turn.cv_markdown == "# Németh Réka\n" and note == ""
+
+
+@pytest.mark.anyio
+async def test_accent_restoration_that_changes_content_is_ignored():
+    llm = _AccentLLM("Németh Rita")
+    messages = [CvChatMessage(role="bot", text="Neved?", topic="nev"), CvChatMessage(role="user", text="nemeth reka")]
+    await chat_turn(llm, messages, "")
+    assert messages[-1].text == "nemeth reka"
+
+
+def test_endpoint_returns_the_accented_answer(client, monkeypatch):
+    monkeypatch.setattr(server, "llm", _AccentLLM("Németh Réka"))
+    messages = [{"role": "bot", "text": "Neved?", "topic": "nev"}, {"role": "user", "text": "nemeth reka"}]
+    turn = client.post("/api/cv/chat", json={"messages": messages}).json()
+    assert turn["accented_user_text"] == "Németh Réka"
+    # ha nem változott semmi, a mező nincs ott
+    messages[-1]["text"] = "Németh Réka"
+    assert "accented_user_text" not in client.post("/api/cv/chat", json={"messages": messages}).json()
+
+
 class _BrokenLLM:
     mode = "test"
     model = "test"
@@ -291,3 +401,11 @@ def test_model_failure_keeps_the_written_cv(client, monkeypatch):
     # ha még nincs önéletrajz, a válaszok szó szerint kerülnek bele
     turn = client.post("/api/cv/chat", json={"messages": messages}).json()
     assert turn["cv_markdown"].startswith("# Kiss Anna") and "szó szerint" in turn["note"]
+
+
+def test_cv_keeps_growing_while_the_model_is_down(client, monkeypatch):
+    """Ha a modell tartósan nem érhető el, a szó szerinti vázlat minden körben bővül (nem fagy be)."""
+    monkeypatch.setattr(server, "llm", _BrokenLLM())
+    turn, _ = _interview(client, ANSWERS[:4])
+    cv = turn["cv_markdown"]
+    assert cv.startswith("# Németh Réka") and "+36 30 123 4567" in cv and "## Tanulmányok" in cv

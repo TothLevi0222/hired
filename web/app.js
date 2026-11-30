@@ -967,6 +967,10 @@ function setupCvChat(onUse) {
     try {
       const turn = await api("/api/cv/chat", { messages: chat.messages, cv_markdown: chat.cv });
       typing.remove();
+      // Ékezet nélkül beírt válasz: a beszélgetésben az ékezetes alak marad (a buborék a beírtat mutatja).
+      if (turn.accented_user_text && chat.messages.at(-1)?.role === "user") {
+        chat.messages.at(-1).text = turn.accented_user_text;
+      }
       chat.messages.push({ role: "bot", text: turn.reply, topic: turn.topic });
       addBubble("bot", turn.reply);
       chat.cv = turn.cv_markdown;
