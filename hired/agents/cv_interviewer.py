@@ -1,0 +1,741 @@
+"""Önéletrajz-interjú: chatbot azoknak, akiknek még nincs önéletrajzuk.
+
+Témánként kérdez (név, elérhetőség, cél, tanulmányok, tapasztalat, projektek, készségek, nyelvek,
+egyéb), a részletekre rá is kérdez, és minden kör után visszaadja a teljes, frissített önéletrajzot
+Markdownban: a válaszokból megfogalmazott, kicsit bővebben kifejtett szöveget, nem a válaszok másolatát.
+A kész önéletrajz ugyanúgy megy tovább a HIRED folyamatába, mint egy feltöltött.
+
+A beszélgetést a böngésző tartja (minden körben elküldi az egészet), a szerver nem tárol semmit.
+
+Tényvédelem: megfogalmazni szabad, új adatot hozzáadni nem. A kód minden körben ellenőrzi, hogy az
+önéletrajz tényszerű elemei a felhasználó válaszaiból jönnek-e: számok és dátumok, elérhetőségek,
+nevek (nagybetűs szavak a mondat belsejében), technológia- és terméknevek, személyes tulajdonságok és
+szintek („megbízható”, „haladó”, „nyelvvizsga”), valamint a tételek címsorai és a készség- és
+nyelvlista minden szava. Ha valami nem onnan jön, a modell egyszer visszakapja a vázlatot javításra;
+ha akkor is benne marad, a kód kiveszi, és a felhasználó látja, mit. A kész önéletrajzot a
+felhasználónak a felületen kifejezetten jóvá kell hagynia, mielőtt a HIRED használná vagy letölthetné.
+
+A telefonszámot a kód a magyar szabvány szerint formázza („06301234567” → „+36 30 123 4567”).
+
+Az utolsó körben a nyelvi ellenőr (proofreader, kötött módban) kijavítja az elírásokat, ékezet- és
+írásjelhibákat – új szót nem hozhat, átfogalmazni nem tud. Tartalom nélküli cím sosem marad benne.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import unicodedata
+
+from pydantic import BaseModel
+
+from ..llm import LLM, LLMError
+from ..models import CvChatTurn
+from . import fact_checker, proofreader
+
+# (azonosító, önéletrajz-szakasz, kérdés). A sorrend a beszélgetés sorrendje.
+TOPICS: list[tuple[str, str, str]] = [
+    ("nev", "", "Kezdjük az alapokkal: mi a teljes neved?"),
+    (
+        "elerhetoseg",
+        "",
+        "Hogyan érhetnek el? Írd meg az e-mail-címedet, a telefonszámodat és a lakóhelyedet "
+        "(a város elég). Ha van LinkedIn-profilod vagy portfóliód, azt is.",
+    ),
+    (
+        "cel",
+        "Szakmai összefoglaló",
+        "Milyen munkát keresel? Írj 1–3 mondatot magadról: mi érdekel, miben vagy jó, mit szeretnél csinálni.",
+    ),
+    (
+        "tanulmanyok",
+        "Tanulmányok",
+        "Milyen iskolákat végeztél vagy végzel most? Soronként egyet: intézmény, szak vagy végzettség, évek. "
+        "(Például: Szegedi Tudományegyetem – programtervező informatikus BSc, 2022–2025)",
+    ),
+    (
+        "tapasztalat",
+        "Munkatapasztalat",
+        "Volt már munkád, szakmai gyakorlatod, diákmunkád vagy önkéntes munkád? Soronként egyet: pozíció, "
+        "hely, időszak, és mit csináltál ott. Ha még nem volt, írd azt, hogy „nincs”.",
+    ),
+    (
+        "projektek",
+        "Projektek",
+        "Vannak projektjeid (iskolai, hobbi, szakdolgozat, verseny)? Soronként egyet, röviden: mi volt, és mi "
+        "volt benne a te részed. Ha nincs, írd azt, hogy „nincs”.",
+    ),
+    (
+        "keszsegek",
+        "Készségek",
+        "Milyen készségeid vannak? Szakmai eszközök, programok, gépek, jogosítvány, és olyanok is, mint a "
+        "csapatmunka vagy a pontosság – vesszővel elválasztva vagy soronként.",
+    ),
+    (
+        "nyelvek",
+        "Nyelvek",
+        "Milyen nyelveken beszélsz, és milyen szinten? (Például: angol – B2, középfokú nyelvvizsga)",
+    ),
+    (
+        "egyeb",
+        "Egyéb",
+        "Van még valami, amit fontosnak tartasz (díjak, tanfolyamok, önkéntesség, hobbik)? Ha nincs, írd azt, "
+        "hogy „kész”.",
+    ),
+]
+TOPIC_IDS = [topic for topic, _, _ in TOPICS]
+DONE = "kesz"
+
+GREETING = (
+    "Szia! Segítek összeállítani az önéletrajzodat. Feltennék néhány kérdést; válaszolj a saját szavaiddal, "
+    "akár röviden is – én megfogalmazom belőle az önéletrajzot, de csak olyan adatot írok bele, amit tőled "
+    "hallok. Jobb oldalt folyamatosan látod, hogyan alakul.\n\n" + TOPICS[0][2]
+)
+FINISHED = (
+    "Kész az önéletrajzod vázlata! Kérlek, jobb oldalt nézd át figyelmesen, sorról sorra: minden adat "
+    "igaz-e, és mindent te mondtál-e. Ha valami nem stimmel, írd meg, és javítom. Ha minden rendben, "
+    "jelöld be a jóváhagyást – csak utána tudom betölteni a HIRED-be."
+)
+MOCK_NOTE = (
+    "Szabályalapú (mock) mód: a válaszaidat szó szerint, szakaszokba rendezve veszem át. Átfogalmazni és "
+    "bővebben kifejteni csak AI-módban tudom (API-kulcs gomb, jobb felül)."
+)
+
+SYSTEM = f"""\
+Te a HIRED önéletrajzíró asszisztense vagy. Olyan álláskeresőnek segítesz, akinek még nincs
+önéletrajza: beszélgetésben kikérdezed, és a válaszaiból igényes, jól megfogalmazott önéletrajzot írsz.
+
+Bemenet: a beszélgetés JSON-listaként (role: "bot" vagy "user", topic: a bot kérdésének témája) és az
+eddigi önéletrajz-vázlat. A válaszod mezői:
+- reply: a következő üzeneted a felhasználónak, magyarul, tegezve, barátságosan, legfeljebb 3 mondatban.
+  Egyszerre egy dolgot kérdezz.
+- topic: a reply kérdésének témája, ezek közül: {", ".join(TOPIC_IDS)}, vagy "{DONE}", ha végeztetek.
+- cv_markdown: a TELJES, frissített önéletrajz az eddigi összes válasz alapján.
+- done: true, ha minden témát érintettetek, és a felhasználó jelezte, hogy nincs több mondanivalója.
+
+INTERJÚ
+- A témák sorrendje: {", ".join(TOPIC_IDS)}. Haladj sorban; egy téma akkor zárul, ha van rá válasz, vagy
+  a felhasználó azt mondja, hogy nincs ilyen.
+- Hogy az önéletrajz tartalmas legyen, kérdezz rá a hiányzó részletekre (témánként legfeljebb kétszer):
+  munkahelynél a pozíció, a cég, az időszak, a fő feladatok, a használt eszközök és – ha van – az
+  eredmények; tanulmánynál az intézmény, a szak, az évek, és hogy befejezte-e vagy még tanul;
+  projektnél a cél, az ő része és az eszközök. Ha nem tudja vagy nem akarja megmondani, lépj tovább.
+- Ha a felhasználó javít vagy kiegészít egy korábbi adatot, vezesd át a vázlatba.
+- A végén kérd meg, hogy jobb oldalt sorról sorra nézze át az önéletrajzot, és hagyja jóvá.
+
+ÍRÁS – ne másold be a válaszokat, hanem írd meg belőlük az önéletrajzot:
+- Igényes, szakmai magyar önéletrajz-stílus. A tömör válaszokat fejtsd ki kicsit bővebben, egész, jól
+  olvasható megfogalmazásban; a feladatokat névszói stílusú felsorolással
+  („Rendelési adatok rögzítése és ellenőrzése”).
+- Szakmai összefoglaló: 2–4 mondat, amely a felhasználó céljából és a beszélgetésben elmondott tényekből
+  (tanulmányok, tapasztalat, projektek, készségek) áll össze.
+- A készségeket csoportosíthatod („Programozás: Python, SQL”, „Irodai szoftverek: Excel”).
+- Egységes forma: időszak „2022–2025”, „2023 nyara”; nyelv „Angol – B2, középfokú nyelvvizsga”;
+  a sorok nagybetűvel kezdődnek, a helyesírás hibátlan.
+- A telefonszámot úgy írd, ahogy a felhasználó megadta – a formázást a kód elvégzi.
+
+Szerkezet:
+- `# Teljes név`, alatta egy sorban az elérhetőségek ` · ` jellel elválasztva.
+- `## Szakmai összefoglaló`, `## Tanulmányok`, `## Munkatapasztalat`, `## Projektek`, `## Készségek`,
+  `## Nyelvek`, `## Egyéb`. Üres szakaszt ne írj ki.
+- Tételek: `### Pozíció / végzettség – Hely (időszak)`, alatta `- ` felsorolás.
+
+TÉNYSZABÁLY (mindennél fontosabb):
+- Megfogalmazni, kifejteni, összekapcsolni szabad; ÚJ ADATOT hozzáadni tilos. Csak az kerülhet bele, amit
+  a felhasználó elmondott. Munkahely, iskola, szak, pozíció, dátum, szám, eszköz, technológia, készség,
+  nyelvi szint, végzettség, eredmény, felelősség és személyes tulajdonság („megbízható”, „precíz”,
+  „csapatjátékos”) nem jöhet tőled.
+- Következtetni sem szabad: ne írd, hogy végzett vagy diplomát szerzett, ha nem mondta; ne számold ki,
+  hány év tapasztalata van; ne minősíts („haladó”, „magas szintű”, „kiváló”), ha ő nem tette.
+- Ha egy adat hiányzik, kérdezz rá; amit nem mond meg, az kimarad.
+- Ezt kód ellenőrzi: a számok, nevek, elérhetőségek, eszközök, tulajdonságok, szintek, a tételek
+  címsorai és a készség- és nyelvlista csak a felhasználó szavaiból jöhetnek. Ami nem onnan jön, az kimarad.
+
+PÉLDA a megfogalmazásra (csak minta, ebből semmit ne írj a felhasználó önéletrajzába):
+  felhasználó: „pénztáros voltam a sparban 2021-től 2023-ig, kasszáztam meg árut pakoltam”
+  önéletrajz:
+  ### Pénztáros – Spar (2021–2023)
+  - Pénztárgép kezelése, a vásárlások lebonyolítása
+  - Áru kipakolása és a polcok feltöltése"""
+
+RETRY_NOTE = (
+    "Az előző vázlatodban ezek NEM a felhasználótól származnak: {items}. Írd meg újra a teljes önéletrajzot "
+    "nélkülük – a felhasználó adatait továbbra is fogalmazd meg igényesen. Ha valamelyik fontos lenne, a "
+    "reply-ban kérdezz rá."
+)
+
+# Időkeret egy körre (mp). A szerver ennél kicsit tovább vár (CV_CHAT_TIMEOUT).
+FIRST_CALL_TIMEOUT = 60.0
+RETRY_TIMEOUT = 40.0
+RETRY_MIN_TIME = 25.0  # ennél kevesebb maradék időnél nem kérünk javítást, a kód veszi ki a hibásat
+TURN_BUDGET = 120.0
+# Az utolsó kör nyelvi ellenőrzésére legfeljebb ennyit várunk.
+PROOFREAD_TIMEOUT = 20.0
+
+
+class CvChatMessage(BaseModel):
+    role: str  # "bot" vagy "user"
+    text: str
+    topic: str = ""
+
+
+# --- telefonszám ------------------------------------------------------------------------
+
+# Telefonszám-jelölt: legalább 8 számjegy szóköz, perjel, kötőjel vagy zárójel tagolással. A pont nem
+# tagoló (a dátum – „1998.06.15” – így nem lesz telefonszám), az évszámtartományt („1998-2002”) külön
+# kizárjuk, mert az budapesti számnak is érvényes lenne.
+_PHONE_CANDIDATE = re.compile(r"(?<![\w+(])\(?(?:\+|00)?\d(?:[ \t/()-]*\d){7,14}(?!\w)")
+_YEAR_RANGE = re.compile(r"\(?(?:19|20)\d\d\s*[-/]?\s*(?:19|20)\d\d\)?")
+_HU_NINE_DIGIT = ("20", "21", "30", "31", "50", "70")  # mobil és VoIP: körzetszám + 7 jegy
+
+
+def _hu_national(digits: str, *, prefixed: bool) -> str | None:
+    """A magyar belföldi szám (előhívó nélkül), ha a hossza érvényes; különben None.
+    Előtag (+36, 06) nélkül csak mobilszámot fogadunk el – egy 8 jegyű szám más is lehet."""
+    if digits[:2] in _HU_NINE_DIGIT:
+        return digits if len(digits) == 9 else None
+    if not prefixed:
+        return None
+    if digits.startswith("1"):
+        return digits if len(digits) == 8 else None  # Budapest: 1 + 7 jegy
+    if digits[:1] in "23456789" and len(digits) == 8:
+        return digits  # vidéki körzetszám (2 jegy) + 6 jegy
+    return None
+
+
+def phone_key(text: str) -> str | None:
+    """Egységes kulcs (országkód + szám, csak számjegyek), ha a szöveg telefonszám; különben None."""
+    text = text.strip()
+    if _YEAR_RANGE.fullmatch(text):
+        return None
+    digits = re.sub(r"\D", "", text)
+    plain = text.lstrip("(")
+    if plain.startswith("+") or plain.startswith("00"):
+        if plain.startswith("00"):
+            digits = digits[2:]
+        if digits.startswith("36"):
+            national = _hu_national(digits[2:], prefixed=True)
+            return "36" + national if national else None
+        return digits if 8 <= len(digits) <= 15 else None  # külföldi szám, országkóddal
+    if digits.startswith("06"):
+        national = _hu_national(digits[2:], prefixed=True)
+        return "36" + national if national else None
+    if digits.startswith("36") and len(digits) in (10, 11):
+        national = _hu_national(digits[2:], prefixed=True)
+        if national:
+            return "36" + national
+    national = _hu_national(digits, prefixed=False)
+    return "36" + national if national else None
+
+
+def phone_spans(text: str) -> list[tuple[int, int, str]]:
+    """A telefonszámok helye és kulcsa a szövegben: (kezdet, vég, kulcs)."""
+    spans = []
+    for match in _PHONE_CANDIDATE.finditer(text):
+        start, end = match.span()
+        if text[start] == "(" and ")" not in text[start:end]:
+            start += 1  # a nyitó zárójel nem a számé („(06301234567)”)
+        key = phone_key(text[start:end])
+        if key:
+            spans.append((start, end, key))
+    return spans
+
+
+def format_phone(key: str) -> str:
+    """Magyar szám a szabványos nemzetközi alakban: +36 30 123 4567, +36 1 234 5678, +36 62 123 456."""
+    national = key[2:]
+    if national.startswith("1"):
+        return f"+36 1 {national[1:4]} {national[4:]}"
+    return f"+36 {national[:2]} {national[2:5]} {national[5:]}"
+
+
+def format_phones(text: str) -> str:
+    """A szövegben lévő magyar telefonszámok egységes formára hozása. A külföldi szám marad, ahogy volt
+    (a tagolása országonként más)."""
+    for start, end, key in reversed(phone_spans(text)):
+        if key.startswith("36"):
+            text = text[:start] + format_phone(key) + text[end:]
+    return text
+
+
+# --- tényvédelem --------------------------------------------------------------------------
+
+_NUMBER = re.compile(r"\d+")
+_WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
+_TERM = re.compile(r"[\w+#.-]+", re.UNICODE)
+_LIST_MARKER = re.compile(r"(?m)^\s*\d+[.)]\s+")
+_LINE_START = re.compile(r"^\s*(?:#{1,6}\s+|[-*•+]\s+|\d+[.)]\s+)?")
+_HEADING_LINE = re.compile(r"^\s*(#{1,6})\s+(.*)$")
+_BULLET_LINE = re.compile(r"^\s*[-*•+]\s+")
+# Ezekben a szakaszokban minden tétel tény: a felsorolás minden szavának a felhasználótól kell jönnie.
+_STRICT_SECTION = re.compile(r"készség|kompetenc|nyelv|skill|language", re.IGNORECASE)
+
+# Ezek a szavak a felhasználó válaszai nélkül is lehetnek az önéletrajzban: szakaszcímek és kötőszók.
+STRUCTURE_WORDS = {
+    "szakmai", "összefoglaló", "tanulmányok", "munkatapasztalat", "projektek", "készségek", "nyelvek",
+    "egyéb", "és", "a", "az",
+}
+_CONNECTORS = STRUCTURE_WORDS | {"valamint", "illetve", "is", "vagy"}
+
+# Köznyelvi szavak, amelyeknek a hivatalos alakja is a felhasználó szavának számít.
+_SYNONYMS = {"jogsi": "jogosítvány", "jogsim": "jogosítvány", "suli": "iskola"}
+
+# Tipikus önéletrajz-szépítések: tulajdonság, minősítés, szint, végzettség, elismerés. Ékezet nélküli
+# szótövek; az önéletrajzban csak akkor maradhatnak, ha a felhasználó is használta őket.
+CLAIM_ROOTS = (
+    "megbizhat", "preciz", "pontos", "csapatjatek", "kreativ", "motival", "elkotelez", "proaktiv",
+    "rugalmas", "terhelhet", "onallo", "szorgalm", "lelkiismeret", "felelossegteljes", "kitarto",
+    "turelm", "empatik", "problemamegold", "kommunikacios", "kommunikativ", "vezetoi", "csapatvezet",
+    "projektvezet", "csoportvezet", "szervezokeszseg", "analitikus", "stressztur", "dinamikus",
+    "ambicioz", "celtudatos", "hatarozott", "magabiztos", "tapasztalt", "gyakorlott", "jartas",
+    "kivalo", "kiemelked", "magas", "halado", "profi", "szakerto", "szakertelem", "alapos",
+    "szeleskoru", "elismer", "dij", "kituntet", "eloleptet", "sikeres", "diplom", "lediplomaz",
+    "abszolv", "palyakezdo", "befejez", "nyelvvizsg", "bizonyitvany", "tanusitvany", "oklevel",
+    "certifik", "alapfok", "kozepfok", "felsofok", "anyanyelv", "folyekony", "tarsalgasi",
+    "targyalokepes",
+)
+
+
+# Szótő-egyezések: ha a felhasználó azt mondta, „végeztem”, a „befejezte” nem új állítás.
+_ROOT_EQUIVALENTS = {"befejez": ("vegez", "elvegez", "vegzett")}
+
+# Folyó szövegben (összefoglaló, feladatok) a mondat tartalmas szavainak legalább a felét a
+# felhasználónak kellett mondania; különben a mondat a modell saját állítása („riportokon és
+# vizualizációkon dolgozik”). Ezek az általános önéletrajz-szavak nem számítanak tartalmasnak.
+SENTENCE_MAX_NEW = 0.5
+SENTENCE_MIN_WORDS = 4
+_GENERIC_ROOTS = (
+    "pozici", "dolgoz", "keres", "feladat", "munka", "munkak", "tapasztalat", "szeret", "terulet",
+    "szerepkor", "allas", "elhelyezked", "lehetoseg", "reszt", "soran", "kereteben", "segitseg",
+    "hasznal", "valamint", "illetve", "kozben", "mellett", "szakmai", "jelenleg", "kapcsolod",
+    "ennek", "amely", "amelyek", "akinek", "szamomra", "celom", "szeretne", "szeretnek", "vegzett",
+    "vegzes", "tudas", "ismeret", "kepesseg",
+)
+_SENTENCE = re.compile(r"[^.!?;]+[.!?;]?")
+
+
+def _plain(word: str) -> str:
+    """Kisbetűs, ékezet nélküli alak."""
+    return "".join(c for c in unicodedata.normalize("NFD", word.lower()) if unicodedata.category(c) != "Mn")
+
+
+def _shared_prefix(a: str, b: str) -> int:
+    length = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        length += 1
+    return length
+
+
+class _Said:
+    """A felhasználó szókincse: egy szót akkor mondott, ha szó szerint, ragozva, ékezet nélkül vagy egy
+    betű elírással szerepel a válaszaiban.
+
+    A magyar ragozás miatt egy szó akkor is elfogadott, ha a felhasználó egy szavával közös a töve:
+    „Python” ↔ „Pythonnal”, „adatok” ↔ „adatainak” (közös eleje legalább 4 betű és az önéletrajzbeli
+    szó 65%-a – így a „csapatban” nem lesz „csapatjátékos”); a rövid szavaknál a felhasználó egy
+    szavának az elejének kell lennie („SQL” ↔ „SQL-t”)."""
+
+    def __init__(self, user_text: str) -> None:
+        self.words = {word.lower() for word in _WORD.findall(user_text)}
+        self.words |= {_SYNONYMS[word] for word in self.words if word in _SYNONYMS}
+        self.plain = {_plain(word) for word in self.words}
+
+    def has(self, word: str) -> bool:
+        word = word.lower()
+        plain = _plain(word)
+        if word in self.words or plain in self.plain:
+            return True
+        if len(plain) < 5:
+            if any(other.startswith(plain) for other in self.plain):
+                return True
+        elif any(_shared_prefix(plain, other) >= max(4, 0.65 * len(plain)) for other in self.plain):
+            return True
+        # A nyelvi ellenőr javította elírás („jogositvany” → „jogosítvány”) a felhasználó szava marad.
+        return proofreader.spelling_variant(word, self.words)
+
+    def has_root(self, root: str) -> bool:
+        roots = (root, *_ROOT_EQUIVALENTS.get(root, ()))
+        return any(other.startswith(roots) for other in self.plain)
+
+    def grounded(self, word: str) -> bool:
+        """Lazább egyezés a folyó szöveghez: elég, ha a szó eleje (a fele, de legalább 4 betű) közös
+        a felhasználó egy szavával („ellenőrzése” ↔ „ellenőriztem”)."""
+        plain = _plain(word)
+        if self.has(word):
+            return True
+        return any(_shared_prefix(plain, other) >= max(4, 0.5 * len(plain)) for other in self.plain)
+
+
+def _new_sentences(body: str, said: _Said) -> list[str]:
+    """A folyó szöveg azon mondatai, amelyek tartalmas szavainak több mint fele nem a felhasználótól jön."""
+    flagged = []
+    for match in _SENTENCE.finditer(body):
+        sentence = match.group().strip()
+        words = [
+            word for word in _WORD.findall(sentence)
+            if len(word) >= 5 and word.lower() not in _CONNECTORS and not _plain(word).startswith(_GENERIC_ROOTS)
+        ]
+        if len(words) < SENTENCE_MIN_WORDS:
+            continue
+        new = [word for word in words if not said.grounded(word)]
+        if len(new) / len(words) > SENTENCE_MAX_NEW:
+            flagged.append(sentence)
+    return flagged
+
+
+def unsupported_words(cv_markdown: str, user_text: str) -> list[str]:
+    """Az önéletrajz azon szavai, amelyeket a felhasználó nem mondott (a szakaszcímeken kívül).
+    Egy szó helyesírási változata (ékezet, egy elírt betű) a szónak számít. A szigorú (tétel-) sorok
+    és a nyelvi ellenőr tesztjei használják; a teljes önéletrajzra nem alkalmazzuk, mert a
+    megfogalmazás új szavakkal jár."""
+    said = _Said(user_text)
+    words = dict.fromkeys(word.lower() for word in _WORD.findall(cv_markdown))
+    return [word for word in words if word not in STRUCTURE_WORDS and not said.has(word)]
+
+
+def _mask(text: str, spans: list[tuple[int, int, str]]) -> str:
+    for start, end, _key in reversed(spans):
+        text = text[:start] + " " * (end - start) + text[end:]
+    return text
+
+
+def _without_contacts(text: str) -> str:
+    """A szöveg a telefonszámok, e-mail-címek és linkek nélkül (a számellenőrzéshez)."""
+    text = _mask(text, phone_spans(text))
+    for _kind, token in fact_checker.contacts(text):
+        text = text.replace(token, " ")
+    return text
+
+
+def _strict_text(line: str, section: str) -> str | None:
+    """A sor szigorúan ellenőrzendő része: a tételek címsora (# és ###) és a készség- és nyelvlista
+    tételei (a „Programozás:” jellegű csoportcím nélkül). None, ha a sor nem ilyen."""
+    heading = _HEADING_LINE.match(line)
+    if heading:
+        return heading.group(2) if len(heading.group(1)) != 2 else None
+    if not (_BULLET_LINE.match(line) and _STRICT_SECTION.search(section)):
+        return None
+    body = _LINE_START.sub("", line)
+    label, colon, rest = body.partition(":")
+    return rest if colon and len(label.split()) <= 4 else body
+
+
+def unconfirmed(cv_markdown: str, user_text: str) -> list[tuple[str, str]]:
+    """Az önéletrajz meg nem erősített elemei, (fajta, szöveg) alakban: ami nem szerepel a felhasználó
+    válaszaiban. Fajták: contact, number, term (technológia, rövidítés), name, claim (tulajdonság,
+    szint, végzettség), word (tételcímsor, készség- vagy nyelvlista szava), sentence (folyó szöveg
+    mondata, amely többnyire a modell saját állítása)."""
+    found: list[tuple[str, str]] = []
+
+    def add(kind: str, text: str) -> None:
+        if (kind, text) not in found:
+            found.append((kind, text))
+
+    # elérhetőségek: a telefonszám formától függetlenül egyezzen
+    user_phones = {key for _s, _e, key in phone_spans(user_text)}
+    cv_phones = phone_spans(cv_markdown)
+    for start, end, key in cv_phones:
+        if key not in user_phones:
+            add("contact", cv_markdown[start:end].strip())
+    masked = _mask(cv_markdown, cv_phones)
+    for token in fact_checker.invented_contacts(masked, _mask(user_text, phone_spans(user_text))):
+        add("contact", token)
+
+    cv_plain = _without_contacts(cv_markdown)
+    user_plain = _without_contacts(user_text)
+    said = _Said(user_text)
+
+    # számok, dátumok
+    user_numbers = {number.lstrip("0") or "0" for number in _NUMBER.findall(user_plain)}
+    for number in _NUMBER.findall(_LIST_MARKER.sub("", cv_plain)):
+        if (number.lstrip("0") or "0") not in user_numbers:
+            add("number", number)
+
+    # technológia- és terméknevek, rövidítések
+    user_lower = user_plain.lower()
+    for token in _TERM.findall(cv_plain):
+        # Kötőjeles összetételnél („BSc-végzettséggel”, „Excel-táblázat”) a részeit nézzük.
+        for part in token.strip(".,;:()-").split("-"):
+            core = part.strip(".,;:()")
+            if not fact_checker._is_distinctive_token(core, first=False):
+                continue
+            mentioned = re.search(rf"(?<!\w){re.escape(core.lower())}", user_lower)
+            if not mentioned and not (core.isalpha() and said.has(core)):
+                add("term", core)
+
+    # tulajdonságok, minősítések, szintek
+    for word in _WORD.findall(cv_plain):
+        plain = _plain(word)
+        root = next((root for root in CLAIM_ROOTS if plain.startswith(root)), None)
+        if root and not said.has_root(root):
+            add("claim", word)
+        # a „nélkül” megfordítja az állítást („pandas-szal” → „pandasnélkül”)
+        if "nelkul" in plain and not any("nelkul" in other for other in said.plain):
+            add("claim", word)
+
+    # nevek (nagybetűs szó a mondat belsejében) és a szigorú sorok
+    section = ""
+    for line in cv_plain.splitlines():
+        heading = _HEADING_LINE.match(line)
+        if heading and len(heading.group(1)) == 2:
+            section = heading.group(2)
+        strict = _strict_text(line, section)
+        body = _LINE_START.sub("", line)
+        if strict is not None:
+            for word in _WORD.findall(strict):
+                if word.lower() not in _CONNECTORS and not said.has(word):
+                    add("word", word)
+        else:
+            for sentence in _new_sentences(body, said):
+                add("sentence", sentence)
+        for match in _WORD.finditer(body):
+            word = match.group()
+            if not word[0].isupper() or word.isupper():
+                continue  # a csupa nagybetűs szót a rövidítés-ellenőrzés nézi
+            before = body[: match.start()].strip(" *_\"„'")
+            if not before or re.search(r"[.!?:]$", before):
+                continue  # mondat eleji nagybetű
+            if not said.has(word):
+                add("name", word)
+    return found
+
+
+def _token_pattern(token: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<!\w){re.escape(token)}(?!\w)", re.IGNORECASE)
+
+
+def _tidy(line: str) -> str:
+    line = re.sub(r"\s*[,;]\s*\)", ")", line)
+    line = re.sub(r"\(\s*[,;]\s*", "(", line)
+    line = re.sub(r"\(\s*[,;–-]?\s*\)", "", line)
+    line = re.sub(r"\s*([,;·])\s*(?=[,;·]|\s*$)", "", line)
+    line = re.sub(r"\s+[–-]\s*(?=$|[,;·)])", "", line)
+    line = re.sub(r"(^\s*(?:#{1,6}|[-*•+])\s+)[,;·–-]\s*", r"\1", line)
+    return re.sub(r"[ \t]{2,}", " ", line).rstrip()
+
+
+def remove_unconfirmed(cv_markdown: str, problems: list[tuple[str, str]]) -> str:
+    """A meg nem erősített elemek kivétele: elérhetőségnél és címsorban csak maga az elem megy ki,
+    készség- és nyelvlistában az a tétel, folyó szövegben az egész sor."""
+    contacts = [text for kind, text in problems if kind == "contact"]
+    sentences = [text for kind, text in problems if kind == "sentence"]
+    patterns = [_token_pattern(text) for kind, text in problems if kind not in ("contact", "sentence")]
+    out: list[str] = []
+    section = ""
+    for line in cv_markdown.splitlines():
+        original = line
+        for token in contacts + sentences:  # a mondatból csak az a mondat megy ki, a sor többi része marad
+            line = line.replace(token, "")
+        heading = _HEADING_LINE.match(line)
+        if heading and len(heading.group(1)) == 2:
+            section = heading.group(2)
+        hit = any(pattern.search(line) for pattern in patterns)
+        if hit and _strict_text(line, section) is not None:
+            if heading:
+                for pattern in patterns:
+                    line = pattern.sub("", line)
+            else:
+                marker = _LINE_START.match(line).group()
+                items = [item for item in re.split(r",\s*", line[len(marker):])
+                         if not any(pattern.search(item) for pattern in patterns)]
+                line = marker + ", ".join(items) if items else ""
+        elif hit:
+            continue
+        if line != original:
+            line = _tidy(line)
+            if not _LINE_START.sub("", line).strip(" ·,;:–-"):
+                continue
+        out.append(line)
+    return "\n".join(out)
+
+
+def _describe(problems: list[tuple[str, str]], limit: int = 6) -> str:
+    short = [text if len(text) <= 70 else text[:67].rstrip() + "…" for _kind, text in problems]
+    texts = list({text.lower(): text for text in reversed(short)}.values())[::-1]
+    shown = "„" + "”, „".join(texts[:limit]) + "”"
+    return shown + (f" és még {len(texts) - limit}" if len(texts) > limit else "")
+
+
+# --- a beszélgetés ------------------------------------------------------------------------
+
+
+def next_topic(messages: list[CvChatMessage]) -> str:
+    """Az első téma, amire még nem jött válasz (a mock és a tartalék ezt követi)."""
+    answered = answered_topics(messages)
+    return next((topic for topic in TOPIC_IDS if topic not in answered), DONE)
+
+
+def answered_topics(messages: list[CvChatMessage]) -> dict[str, list[str]]:
+    """Téma → a felhasználó válaszai (minden válasz az előtte álló bot-kérdés témájához tartozik)."""
+    answers: dict[str, list[str]] = {}
+    topic = TOPIC_IDS[0]
+    for message in messages:
+        if message.role == "bot":
+            topic = message.topic or topic
+        elif message.text.strip():
+            answers.setdefault(topic, []).append(message.text.strip())
+    return answers
+
+
+SKIP = re.compile(
+    r"^\W*(nincs|nem|nem volt|nincs ilyen|semmi|kihagyom|-+|nincsen|nem tudom|kész|kesz|ennyi|ennyi volt)\W*$",
+    re.IGNORECASE,
+)
+FINISH = re.compile(r"^\W*(kész|kesz|ennyi|ennyi volt|nincs több|végeztünk|mehet)\W*$", re.IGNORECASE)
+
+
+def _answer_items(text: str) -> list[str]:
+    """Egy válasz tételei: soronként, pontosvesszőnként (a sor eleji felsorolásjelek nélkül)."""
+    items = []
+    for part in re.split(r"[\n;]+", text):
+        part = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", part).strip()
+        if part and not SKIP.match(part):
+            items.append(part)
+    return items
+
+
+def assemble_cv(messages: list[CvChatMessage]) -> str:
+    """Önéletrajz a válaszokból, szó szerint: a felhasználó szövege a megfelelő szakaszba rendezve,
+    semmi hozzáadás (csak a telefonszám formája egységes). Ez a szabályalapú kérdező kimenete."""
+    answers = answered_topics(messages)
+    lines: list[str] = []
+    name = next((item for text in answers.get("nev", []) for item in _answer_items(text)), "")
+    if name:
+        lines.append(f"# {name}")
+    contact = [
+        item
+        for text in answers.get("elerhetoseg", [])
+        for piece in _answer_items(text)
+        for item in re.split(r"\s*,\s*", piece)
+        if item
+    ]
+    if contact:
+        lines.append(" · ".join(contact))
+    for topic, heading, _question in TOPICS:
+        if not heading:
+            continue
+        items = [item for text in answers.get(topic, []) for item in _answer_items(text)]
+        if not items:
+            continue
+        lines += ["", f"## {heading}"]
+        if topic == "cel":
+            lines.append(" ".join(items))
+        else:
+            if topic == "keszsegek" and len(items) == 1:
+                items = [piece.strip() for piece in items[0].split(",") if piece.strip()]
+            lines += [f"- {item}" for item in items]
+    return format_phones("\n".join(lines).strip()) + "\n" if lines else ""
+
+
+def _finish(cv_markdown: str) -> str:
+    cv_markdown = format_phones(cv_markdown).strip()
+    return proofreader.drop_empty_headings(cv_markdown + "\n") if cv_markdown else ""
+
+
+def greeting(mode: str = "") -> tuple[CvChatTurn, str]:
+    turn = CvChatTurn(reply=GREETING, topic=TOPIC_IDS[0], cv_markdown="", done=False)
+    return turn, MOCK_NOTE if mode == "mock" else ""
+
+
+async def _ask(llm: LLM, inputs: dict[str, str]) -> CvChatTurn:
+    return await llm.structured(
+        agent="cv_interviewer", system=SYSTEM, inputs=inputs, schema=CvChatTurn, effort="low"
+    )
+
+
+def _used_backup(llm: LLM) -> bool:
+    """A demóbiztosíték (FallbackLLM) a szabályalapú kérdezőre váltott-e ennél a körnél."""
+    return "cv_interviewer" in getattr(llm, "backup_agents", set())
+
+
+async def chat_turn(llm: LLM, messages: list[CvChatMessage], cv_markdown: str) -> tuple[CvChatTurn, str]:
+    """(a bot következő köre, megjegyzés a felületnek).
+
+    A modell megfogalmazza az önéletrajzot; ha meg nem erősített elem van benne, egyszer visszakapja
+    javításra, és ami utána is benne marad, azt a kód kiveszi (a megjegyzés megmondja, mit)."""
+    if not any(message.role == "user" for message in messages):
+        return greeting(getattr(llm, "mode", ""))
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + TURN_BUDGET
+    conversation = json.dumps([message.model_dump() for message in messages], ensure_ascii=False, indent=0)
+    inputs = {"conversation": conversation, "cv_draft": cv_markdown or "(még üres)"}
+    turn = await asyncio.wait_for(_ask(llm, inputs), timeout=FIRST_CALL_TIMEOUT)
+    if _used_backup(llm):
+        return backup_turn(turn, messages, cv_markdown, "A modell most nem érhető el")
+    if not turn.reply.strip():
+        raise LLMError("Az önéletrajz-interjú üres választ adott.")
+
+    user_text = "\n".join(message.text for message in messages if message.role == "user")
+    problems = unconfirmed(turn.cv_markdown, user_text)
+    if problems and deadline - loop.time() >= RETRY_MIN_TIME:
+        retry_inputs = {
+            **inputs,
+            "rejected_draft": turn.cv_markdown,
+            "fact_check": RETRY_NOTE.format(items=_describe(problems, limit=20)),
+        }
+        try:
+            retry = await asyncio.wait_for(
+                _ask(llm, retry_inputs), timeout=min(RETRY_TIMEOUT, deadline - loop.time() - PROOFREAD_TIMEOUT)
+            )
+        except Exception:  # időtúllépés, modellhiba: az első változatból vesszük ki a hibásat
+            retry = None
+        if retry is not None and retry.reply.strip() and not _used_backup(llm):
+            turn = retry
+            problems = unconfirmed(turn.cv_markdown, user_text)
+
+    if turn.topic not in TOPIC_IDS and turn.topic != DONE:
+        turn.topic = next_topic(messages)
+    # A kisebb modellek a „kesz” témánál is gyakran done=false-t adnak; a felhasználónak ne kelljen
+    # többször „kész”-t írnia, hogy a jóváhagyás elérhető legyen.
+    turn.done = turn.done or turn.topic == DONE
+    notes = []
+    if problems:
+        turn.cv_markdown = remove_unconfirmed(turn.cv_markdown, problems)
+        notes.append(
+            f"Kihagytam az önéletrajzból, mert nem te mondtad: {_describe(problems)}. "
+            "Ha valamelyik igaz, írd meg, és beleírom."
+        )
+    turn.cv_markdown = _finish(turn.cv_markdown)
+    if turn.cv_markdown and (turn.done or turn.topic == DONE):
+        notes.append(await proofread_cv(llm, turn, timeout=min(PROOFREAD_TIMEOUT, max(5.0, deadline - loop.time()))))
+    return turn, " ".join(note for note in notes if note)
+
+
+def backup_turn(turn: CvChatTurn, messages: list[CvChatMessage], cv_markdown: str, reason: str) -> tuple[CvChatTurn, str]:
+    """A szabályalapú kérdező köre, amikor a modell nem válaszolt. A kérdést ő teszi fel, de egy már
+    megfogalmazott önéletrajzot nem cserél a válaszok szó szerinti másolatára: az marad, és a modell a
+    következő sikeres körben (a teljes beszélgetésből) írja tovább."""
+    if cv_markdown.strip():
+        turn.cv_markdown = _finish(cv_markdown)
+        note = f"{reason}, ezt a kérdést a szabályalapú kérdező tette fel. A legutóbbi válaszodat a következő körben írom bele az önéletrajzba."
+    else:
+        turn.cv_markdown = _finish(assemble_cv(messages))
+        note = f"{reason}, ezért most a válaszaidat szó szerint rendezem; megfogalmazni akkor tudom, amikor újra elérhető."
+    return turn, note
+
+
+async def fallback_turn(messages: list[CvChatMessage], cv_markdown: str, error: str) -> tuple[CvChatTurn, str]:
+    """A szerver tartaléka, ha a kör hibával vagy időtúllépéssel ért véget."""
+    from ..mock_llm import MockLLM
+
+    if not any(message.role == "user" for message in messages):
+        return greeting()
+    conversation = json.dumps([message.model_dump() for message in messages], ensure_ascii=False, indent=0)
+    turn = await _ask(MockLLM(), {"conversation": conversation, "cv_draft": cv_markdown or "(még üres)"})
+    return backup_turn(turn, messages, cv_markdown, f"A modell most nem válaszolt ({error})")
+
+
+async def proofread_cv(llm: LLM, turn: CvChatTurn, timeout: float = PROOFREAD_TIMEOUT) -> str:
+    """A kész önéletrajz nyelvi ellenőrzése kötött módban: csak elírás, ékezet, írásjel javítható,
+    új szó nem kerülhet bele. Visszaadja a felületnek szóló megjegyzést (vagy üres szöveget)."""
+    turn.cv_markdown, _, report = await proofreader.proofread(
+        llm, cv_markdown=turn.cv_markdown, language="hu", strict=True, timeout=timeout
+    )
+    if not report.applied:
+        return ""
+    shown = "; ".join(f"„{item.original}” → „{item.corrected}”" for item in report.applied[:4])
+    more = f", és még {len(report.applied) - 4}" if len(report.applied) > 4 else ""
+    return f"A nyelvi ellenőr {len(report.applied)} helyesírási vagy írásjelhibát javított: {shown}{more}."

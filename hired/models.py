@@ -203,3 +203,15 @@ class Review(BaseModel):
     criteria: list[CriterionScore]
     summary: str
     improvements: list[str]
+
+
+# --- Önéletrajz-interjú (chatbot) ---------------------------------------------
+
+
+class CvChatTurn(BaseModel):
+    """Az önéletrajz-interjú egy köre: a bot válasza és a teljes, frissített önéletrajz-vázlat."""
+
+    reply: str  # a következő kérdés (vagy visszakérdezés), a felhasználónak
+    topic: str  # melyik témáról szól a kérdés (cv_interviewer.TOPICS azonosítója, vagy "kesz")
+    cv_markdown: str  # az eddigi válaszokból összeállított teljes önéletrajz
+    done: bool = False

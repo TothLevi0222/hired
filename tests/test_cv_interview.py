@@ -1,0 +1,293 @@
+"""Önéletrajz-interjú (chatbot): önéletrajz nélkül érkezőknek – megfogalmazás új adat nélkül,
+telefonszám-formázás, mock mód és tartalék."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from hired import config, server
+from hired.agents import cv_interviewer
+from hired.agents.cv_interviewer import (
+    CvChatMessage,
+    chat_turn,
+    format_phones,
+    phone_key,
+    remove_unconfirmed,
+    unconfirmed,
+    unsupported_words,
+)
+from hired.mock_llm import MockLLM
+from hired.models import CvChatTurn
+
+ANSWERS = [
+    "Németh Réka",
+    "reka.nemeth@example.com, 06301234567, Szeged",
+    "Junior adatelemző állást keresek. Szeretem a számokat és a rendszerezést.",
+    "Szegedi Tudományegyetem – gazdaságinformatikus BSc, 2022–2025",
+    "nincs",
+    "- Szakdolgozat: webshop forgalmi adatainak elemzése Pythonnal\n- Költségvetés-táblázat a diákönkormányzatnak",
+    "Python, SQL, Excel, B kategóriás jogosítvány",
+    "angol – B2, középfokú nyelvvizsga",
+    "kész",
+]
+
+# Amit a felhasználó elmondott, és egy hű, de megfogalmazott (nem bemásolt) önéletrajz belőle.
+SAID = """Németh Réka
+reka.nemeth@example.com, 06301234567, Szeged
+Junior adatelemző állást keresek. Szeretem a számokat és a rendszerezést.
+Szegedi Tudományegyetem, gazdaságinformatikus BSc, 2022-2025, most fejeztem be
+Adatrögzítő diákmunka a Pick Szeged Zrt.-nél 2023 nyarán, rendelési adatokat rögzítettem és ellenőriztem Excelben
+Szakdolgozat: webshop forgalmi adatainak elemzése Pythonnal, pandas-szal
+Python, SQL, Excel, Power BI, B kategóriás jogsi
+angol B2 középfokú nyelvvizsga"""
+
+WRITTEN = """# Németh Réka
+reka.nemeth@example.com · +36 30 123 4567 · Szeged
+
+## Szakmai összefoglaló
+Gazdaságinformatikus BSc-végzettséggel junior adatelemzői pozíciót keresek. Szeretek számokkal dolgozni és adatokat rendszerezni; a szakdolgozatomban webshop-forgalmi adatokat elemeztem Pythonnal.
+
+## Tanulmányok
+### Gazdaságinformatikus BSc – Szegedi Tudományegyetem (2022–2025)
+- Szakdolgozat: webshop forgalmi adatainak elemzése Python és pandas segítségével
+
+## Munkatapasztalat
+### Adatrögzítő (diákmunka) – Pick Szeged Zrt. (2023 nyara)
+- Rendelési adatok rögzítése és ellenőrzése Excelben
+
+## Készségek
+- Programozás és adatelemzés: Python, SQL
+- Irodai szoftverek: Excel, Power BI
+- B kategóriás jogosítvány
+
+## Nyelvek
+- Angol – B2, középfokú nyelvvizsga
+"""
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setattr(config, "MOCK_DELAY", 0)
+    monkeypatch.setattr(server, "llm", MockLLM())
+    with TestClient(server.app) as test_client:
+        yield test_client
+
+
+def _interview(client: TestClient, answers: list[str]) -> tuple[dict, list[dict]]:
+    messages: list[dict] = []
+    turn = client.post("/api/cv/chat", json={"messages": [], "cv_markdown": ""}).json()
+    messages.append({"role": "bot", "text": turn["reply"], "topic": turn["topic"]})
+    for answer in answers:
+        messages.append({"role": "user", "text": answer})
+        response = client.post("/api/cv/chat", json={"messages": messages, "cv_markdown": turn["cv_markdown"]})
+        assert response.status_code == 200
+        turn = response.json()
+        messages.append({"role": "bot", "text": turn["reply"], "topic": turn["topic"]})
+    return turn, messages
+
+
+# --- végpont, mock mód ------------------------------------------------------------------------
+
+
+def test_greeting_asks_for_the_name_and_explains_mock_mode(client):
+    turn = client.post("/api/cv/chat", json={"messages": []}).json()
+    assert turn["topic"] == "nev" and "neved" in turn["reply"]
+    assert turn["cv_markdown"] == "" and not turn["done"]
+    assert "szó szerint" in turn["note"] and "AI-mód" in turn["note"]
+
+
+def test_mock_interview_builds_a_full_cv(client):
+    turn, messages = _interview(client, ANSWERS)
+    assert turn["done"] and turn["topic"] == "kesz"
+    asked = [message["topic"] for message in messages if message["role"] == "bot"]
+    assert asked == cv_interviewer.TOPIC_IDS + ["kesz"]
+    cv = turn["cv_markdown"]
+    assert cv.startswith("# Németh Réka\n")
+    # a telefonszám a magyar szabvány szerint
+    assert "reka.nemeth@example.com · +36 30 123 4567 · Szeged" in cv
+    assert "## Tanulmányok\n- Szegedi Tudományegyetem – gazdaságinformatikus BSc, 2022–2025" in cv
+    assert "## Munkatapasztalat" not in cv  # „nincs” → üres szakasz nem kerül bele
+    assert "- SQL" in cv and "- B kategóriás jogosítvány" in cv
+    assert "## Egyéb" not in cv  # a „kész” nem tartalom
+    assert unconfirmed(cv, "\n".join(ANSWERS)) == []
+    assert "jóváhagy" in turn["reply"]  # a végén jóváhagyást kér
+
+
+def test_finished_cv_goes_through_the_normal_pipeline(client):
+    turn, _ = _interview(client, ANSWERS)
+    keyword = client.post("/api/cv/keyword", json={"cv_text": turn["cv_markdown"]})
+    assert keyword.status_code == 200 and keyword.json()["keyword"]
+    started = client.post(
+        "/api/apply",
+        json={"cv_text": turn["cv_markdown"], "posting_text": "Junior adatelemző\n\nElvárások:\n- Python\n- SQL\n- angol nyelvtudás"},
+    )
+    assert started.status_code == 200
+
+
+def test_rejects_unknown_roles_and_oversized_conversations(client):
+    bad_role = client.post("/api/cv/chat", json={"messages": [{"role": "system", "text": "x"}]})
+    assert bad_role.status_code == 422
+    huge = [{"role": "user", "text": "a" * 60_000}, {"role": "user", "text": "b" * 60_000}]
+    assert client.post("/api/cv/chat", json={"messages": huge}).status_code == 422
+
+
+# --- telefonszám --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "given, expected",
+    [
+        ("06301234567", "+36 30 123 4567"),
+        ("+36 30/123-4567", "+36 30 123 4567"),
+        ("30 123 4567", "+36 30 123 4567"),
+        ("(06 30) 123 4567", "+36 30 123 4567"),
+        ("0036 1 234 5678", "+36 1 234 5678"),
+        ("06-62-123-456", "+36 62 123 456"),
+        ("+49 151 12345678", "+49 151 12345678"),  # külföldi szám: marad
+    ],
+)
+def test_phone_numbers_get_the_hungarian_format(given, expected):
+    assert format_phones(given) == expected
+
+
+def test_years_dates_and_postcodes_are_not_phone_numbers():
+    text = "Tel.: (06301234567), született 1998.06.15, 6720 Szeged, 2019-2023, 1998 - 2002, azonosító 12345678"
+    assert format_phones(text) == (
+        "Tel.: (+36 30 123 4567), született 1998.06.15, 6720 Szeged, 2019-2023, 1998 - 2002, azonosító 12345678"
+    )
+    assert phone_key("1998-2002") is None and phone_key("12345678") is None
+
+
+# --- tényvédelem ----------------------------------------------------------------------------
+
+
+def test_rephrased_and_expanded_cv_is_accepted():
+    """Megfogalmazás, kifejtés, csoportosítás, más telefonszám-forma: mind a felhasználó adata."""
+    assert unconfirmed(WRITTEN, SAID) == []
+
+
+@pytest.mark.parametrize(
+    "invented, kind",
+    [
+        ("- Napi 200 rendelés feldolgozása", "number"),
+        ("- Riportok készítése Tableau-ban", "term"),
+        ("- Kapcsolattartás a Microsoft partnereivel", "name"),
+        ("Precíz, megbízható csapatjátékos vagyok.", "claim"),
+        ("- Haladó szintű SQL-tudás", "claim"),
+        ("reka@gmail.com · +36 20 999 8888", "contact"),
+    ],
+)
+def test_invented_facts_are_detected(invented, kind):
+    cv = WRITTEN.replace("- Rendelési adatok rögzítése", f"{invented}\n- Rendelési adatok rögzítése")
+    assert kind in {found_kind for found_kind, _ in unconfirmed(cv, SAID)}
+
+
+def test_embellished_sentences_and_inverted_meaning_are_detected():
+    """Az éles próbán (gpt-oss-20b) született hibák: az összefoglaló saját állításai és a „pandas-szal”
+    helyett „pandasnélkül”. Csak a hibás mondat megy ki, a sor többi mondata marad."""
+    summary = (
+        "Gazdaságinformatikus BSc-végzettséggel junior adatelemzői pozíciót keresek. Python, SQL, Power BI "
+        "és Excel kombinációjával konkrét riportokon, vizualizációkon és elemzéseken dolgozik, fókuszban az "
+        "adatelemzői szakirányra."
+    )
+    cv = WRITTEN.replace(
+        WRITTEN.split("## Szakmai összefoglaló\n")[1].split("\n")[0], summary
+    ).replace("Python és pandas segítségével", "Pythonon és pandasnélkül")
+    found = unconfirmed(cv, SAID)
+    assert ("claim", "pandasnélkül") in found
+    assert [text for kind, text in found if kind == "sentence"] == [summary.split(". ", 1)[1]]
+    cleaned = remove_unconfirmed(cv, found)
+    assert "Gazdaságinformatikus BSc-végzettséggel junior adatelemzői pozíciót keresek." in cleaned
+    assert "riportokon" not in cleaned and "pandasnélkül" not in cleaned
+
+
+def test_headings_and_skill_lists_must_use_the_users_words():
+    cv = (WRITTEN.replace("(2022–2025)", "(2022–2025, kitüntetéses diploma)")
+          .replace("- Irodai szoftverek: Excel, Power BI", "- Irodai szoftverek: Excel, Power BI, Word")
+          .replace("- Angol – B2, középfokú nyelvvizsga", "- Angol – B2, középfokú nyelvvizsga\n- Német – alapfok"))
+    found = {text for _, text in unconfirmed(cv, SAID)}
+    assert {"kitüntetéses", "diploma", "Word", "alapfok"} <= found
+    cleaned = remove_unconfirmed(cv, unconfirmed(cv, SAID))
+    assert "### Gazdaságinformatikus BSc – Szegedi Tudományegyetem (2022–2025)\n" in cleaned
+    assert "- Irodai szoftverek: Excel, Power BI\n" in cleaned
+    assert "- Német" not in cleaned and "- Angol – B2" in cleaned
+
+
+def test_unsupported_words_still_reports_new_words():
+    said = "Szakdolgozatom a webshop forgalmi adatainak elemzése volt Pythonnal. SQL-t is használtam."
+    assert unsupported_words("## Projektek\n- Szakdolgozat: webshop forgalmi adatok elemzése, Python, SQL", said) == []
+    assert unsupported_words("- Csapatjátékos", "Csapatban dolgoztam.") == ["csapatjátékos"]
+
+
+class _ScriptedLLM:
+    """„Modell”, amely sorban adja vissza a megadott vázlatokat (az első hívás, a javítókör…)."""
+
+    mode = "test"
+    model = "test"
+
+    def __init__(self, *drafts: str) -> None:
+        self.drafts = list(drafts)
+        self.inputs: list[dict] = []
+
+    async def structured(self, *, agent, inputs, **_kwargs):
+        self.inputs.append(inputs)
+        cv = self.drafts.pop(0) if len(self.drafts) > 1 else self.drafts[0]
+        return CvChatTurn(reply="Mi a következő?", topic="cel", cv_markdown=cv, done=False)
+
+
+MESSAGES = [
+    CvChatMessage(role="bot", text="Neved?", topic="nev"),
+    CvChatMessage(role="user", text="Kiss Anna"),
+    CvChatMessage(role="bot", text="Elérhetőség?", topic="elerhetoseg"),
+    CvChatMessage(role="user", text="anna@example.com, 06 20 123 4567, Szeged"),
+]
+
+
+@pytest.mark.anyio
+async def test_faithful_draft_is_kept_and_phone_formatted():
+    llm = _ScriptedLLM("# Kiss Anna\nSzeged · anna@example.com · 06201234567\n")
+    turn, note = await chat_turn(llm, MESSAGES, "")
+    assert turn.cv_markdown == "# Kiss Anna\nSzeged · anna@example.com · +36 20 123 4567\n"
+    assert note == "" and len(llm.inputs) == 1
+
+
+@pytest.mark.anyio
+async def test_invented_fact_is_sent_back_for_a_fix():
+    clean = "# Kiss Anna\nanna@example.com · +36 20 123 4567 · Szeged\n"
+    llm = _ScriptedLLM(clean + "\n## Szakmai összefoglaló\nMegbízható, 5 év tapasztalattal.\n", clean)
+    turn, note = await chat_turn(llm, MESSAGES, "")
+    assert turn.cv_markdown == clean and note == ""
+    assert len(llm.inputs) == 2 and "megbízható" in llm.inputs[1]["fact_check"].lower()
+
+
+@pytest.mark.anyio
+async def test_invented_fact_that_stays_is_removed_and_reported():
+    draft = (
+        "# Kiss Anna\nanna@example.com · +36 20 123 4567 · Szeged\n\n## Szakmai összefoglaló\n"
+        "Megbízható, 5 év tapasztalattal.\nSzegedi.\n"
+    )
+    turn, note = await chat_turn(_ScriptedLLM(draft), MESSAGES, "")
+    assert "Megbízható" not in turn.cv_markdown and "Szeged" in turn.cv_markdown
+    assert "nem te mondtad" in note and "„Megbízható”" in note and "„5”" in note
+
+
+class _BrokenLLM:
+    mode = "test"
+    model = "test"
+
+    async def structured(self, **_kwargs):
+        raise RuntimeError("nincs hálózat")
+
+
+def test_model_failure_keeps_the_written_cv(client, monkeypatch):
+    """Ha a modell nem válaszol, a szabályalapú kérdező kérdez tovább, de a már megfogalmazott
+    önéletrajzot nem cseréli le a válaszok szó szerinti másolatára."""
+    monkeypatch.setattr(server, "llm", _BrokenLLM())
+    messages = [{"role": "bot", "text": "Neved?", "topic": "nev"}, {"role": "user", "text": "Kiss Anna"}]
+    turn = client.post("/api/cv/chat", json={"messages": messages, "cv_markdown": "# Kiss Anna\n"}).json()
+    assert turn["topic"] == "elerhetoseg" and turn["cv_markdown"] == "# Kiss Anna\n"
+    assert "nem válaszolt" in turn["note"]
+    # ha még nincs önéletrajz, a válaszok szó szerint kerülnek bele
+    turn = client.post("/api/cv/chat", json={"messages": messages}).json()
+    assert turn["cv_markdown"].startswith("# Kiss Anna") and "szó szerint" in turn["note"]

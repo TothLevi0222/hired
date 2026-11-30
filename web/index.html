@@ -77,6 +77,41 @@
     </form>
   </dialog>
 
+  <dialog id="cv-chat-dialog" class="key-dialog chat-dialog">
+    <div class="chat-head">
+      <div>
+        <h2>Önéletrajz készítése</h2>
+        <p class="hint">Nincs még önéletrajzod? Válaszolj a kérdésekre, a HIRED összeállítja. Csak azt írja bele, amit tőled hall.</p>
+      </div>
+      <button id="cv-chat-close" class="button small" type="button" aria-label="Bezárás">✕</button>
+    </div>
+    <div class="chat-body">
+      <div class="chat-pane">
+        <div id="cv-chat-log" class="chat-log" aria-live="polite"></div>
+        <p id="cv-chat-note" class="hint note"></p>
+        <form id="cv-chat-form" class="chat-input">
+          <textarea id="cv-chat-text" rows="2" placeholder="Írd ide a válaszod… (Enter: küldés, Shift+Enter: új sor)"></textarea>
+          <button id="cv-chat-send" class="button primary" type="submit">Küldés</button>
+        </form>
+      </div>
+      <div class="chat-preview">
+        <div class="row chat-preview-head">
+          <span id="cv-chat-status" class="doc-label new">Vázlat – még nincs jóváhagyva</span>
+          <span class="export"><button id="cv-chat-pdf" class="button ghost" type="button" disabled title="Előbb hagyd jóvá az önéletrajzot">PDF</button><button id="cv-chat-docx" class="button ghost" type="button" disabled title="Előbb hagyd jóvá az önéletrajzot">Word</button></span>
+        </div>
+        <div id="cv-chat-preview" class="doc chat-doc"><p class="hint">Itt jelenik meg az önéletrajzod, ahogy válaszolsz.</p></div>
+        <label class="check chat-approve" id="cv-chat-approve-row">
+          <input id="cv-chat-approve" type="checkbox" disabled>
+          <span>Sorról sorra átnéztem: minden adat igaz, és mindegyiket én adtam meg. <b>Jóváhagyom.</b></span>
+        </label>
+        <div class="key-actions">
+          <button id="cv-chat-use" class="button primary" type="button" disabled title="Előbb hagyd jóvá az önéletrajzot">Használom ezt az önéletrajzot →</button>
+          <button id="cv-chat-reset" class="button" type="button">Újrakezdés</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
   <main>
     <section class="card" id="inputs">
       <div class="columns">
@@ -90,10 +125,11 @@
               ↑ Fájl feltöltése
               <input type="file" id="cv-file" accept=".pdf,.docx,.md,.markdown,.txt" hidden>
             </label>
+            <button id="cv-chat-open" class="button primary small" type="button" title="Nincs önéletrajzod? A HIRED kikérdez, és összeállítja.">✎ Önéletrajz készítése beszélgetéssel</button>
           </div>
           <p id="cv-note" class="hint note"></p>
           <p id="privacy-note" class="hint privacy"></p>
-          <textarea id="cv-text" rows="12" placeholder="Válassz demó-önéletrajzot, tölts fel egy PDF vagy Markdown fájlt, vagy másold ide a szöveget."></textarea>
+          <textarea id="cv-text" rows="12" placeholder="Válassz demó-önéletrajzot, tölts fel egy PDF, Word vagy Markdown fájlt, másold ide a szöveget – vagy ha még nincs önéletrajzod, készítsd el beszélgetéssel."></textarea>
           <label class="field">Saját projektek <span class="optional">opcionális</span>
             <textarea id="projects" rows="3" placeholder="Rövid lista azokról a projektekről, amik nincsenek benne az önéletrajzban."></textarea>
           </label>

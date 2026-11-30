@@ -2,6 +2,8 @@
 
 **H**opefully **I**'ll **R**eally be **E**mploye**D** – többügynökös jelentkezés-asszisztens álláskeresőknek.
 
+Ha még nincs önéletrajzod, az **„Önéletrajz készítése beszélgetéssel”** gombbal a HIRED témánként kikérdez (név, elérhetőség, cél, tanulmányok, tapasztalat, projektek, készségek, nyelvek), a részletekre is rákérdez (feladatok, eszközök, időszak), és a válaszaidból élő előnézettel, igényesen megfogalmazott önéletrajzot állít össze. Megfogalmazni szabad, új adatot hozzáadni nem: a kód minden körben ellenőrzi, hogy a számok, az elérhetőségek, a nevek, a technológiák, a tulajdonság- és szintszavak, a tételek címsorai, a készség- és nyelvlista, valamint a folyó szöveg mondatai a te válaszaidból jönnek-e. Ha valami nem onnan jön, a modell egyszer visszakapja javításra, utána a kód kiveszi, és a chat megmutatja, mit vett ki. A kész önéletrajzot jóvá kell hagynod, mielőtt a HIRED használná, vagy letölthetnéd. A PDF-, Word- és Markdown-feltöltés ugyanúgy megmarad.
+
 Bemásolod az álláshirdetést és az önéletrajzodat, és kapsz egy hirdetéshez igazított önéletrajzot, egy motivációs levelet, egy hiánylistát és körönkénti toborzói pontszámot. A részletes terv: [HIRED – projektösszefoglaló.pdf](HIRED%20–%20projektösszefoglaló.pdf).
 
 ## Gyors indítás
@@ -108,7 +110,7 @@ A láthatatlan tartalmat (HTML-megjegyzés, nulla szélességű karakterek) a HI
 ```
 hired/
   orchestrator.py    karmester: sorrend, körök, pontszám, események
-  agents/            a hat ügynök (rendszerprompt + függvény)
+  agents/            az ügynökök (rendszerprompt + függvény)
     scout.py           állásfelderítő – hirdetések az értesítő e-mailekből
     browser_scout.py   böngészőügynök – hirdetések weboldalakról, a kiválasztott hirdetés szövege
     analyzer.py        hirdetéselemző – követelmények, kulcsszavak, szint
@@ -116,6 +118,8 @@ hired/
     writer.py          író – igazított önéletrajz és levél
     fact_checker.py    tényellenőr – kitalált állítások kiszűrése (modell + kódszintű őr a hiányzó követelményekre)
     critic.py          HR-kritikus – szempontonkénti 1–10 pont
+    proofreader.py     nyelvi ellenőr – helyesírás, nyelvtan, központozás, fordítás minden végleges anyagon; üres címek ki
+    cv_interviewer.py  önéletrajz-interjú – chatbot azoknak, akiknek még nincs önéletrajzuk
   rubrics.py         a kritikus szempontrendszere szintenként
   models.py          az ügynökök közti adatszerkezetek (= a modell kimeneti sémái)
   llm.py             közös LLM-réteg (univerzális OpenAI-kompatibilis / OmniRoute / Claude, mock tartalék), promptinjekció elleni szabály minden ügynöknél
@@ -126,15 +130,18 @@ hired/
   docx_export.py     Word-letöltés (Markdown → .docx)
   evaluate.py        mérhető kiértékelés és promptinjekció-teszt (mock vagy éles)
   browser.py         oldal megnyitása (Playwright vagy HTTP), pillanatkép; SSRF-védelem (minden kérés és átirányítás ellenőrzése), robots.txt
-  cv_parser.py       önéletrajz beolvasása; PDF (kéthasábos is) és Word (.docx) → Markdown
+  cv_parser.py       önéletrajz beolvasása adatvesztés nélkül; PDF (kéthasábos is) és Word (.docx) → Markdown
   server.py          FastAPI: REST + élő eseményfolyam (SSE), méretkorlátok, Host-ellenőrzés
 web/                 a felület (sima HTML/CSS/JS, build nélkül)
 data/demo/           tíz kitalált önéletrajz (informatika, egészségügy, mérnöki, szakmunka, kereskedelem, pénzügy, oktatás), demó-postafiók, elmentett hirdetések
-tests/               191 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
+tests/               250 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
 beadas/              a kurzus leadandó anyagai, leadásonként egy mappában
+docs/                VALTOZASNAPLO.md – mi változott és mikor, a legújabb felül
 ```
 
 A folyamat: **állásfelderítő → hirdetéselemző → illesztő** egyszer fut, utána **író → tényellenőr → HR-kritikus** hurokban, legfeljebb 3 körig, vagy amíg az összpontszám el nem éri a 8-at. Az összpontszámot a kód számolja a szempontok átlagából, nem a modell.
+
+A végén a **nyelvi ellenőr** minden futásnál átnézi a végleges önéletrajzot és levelet: helyesírás, nyelvtan, központozás és fordítás (más nyelvű szavak és sorok, tükörfordítás, rossz szakkifejezés). A modell javaslatait a kód csak akkor írja be, ha a hibás rész szó szerint megvan, és a javítás nem változtat számot, elérhetőséget, és nem hoz új tartalmat. A biztonságos javításokat (szóköz, írásjel, ismétlődő szó, a szakaszcímek és a „jelenleg/present” a dokumentum nyelvén) szabályok végzik, így mock módban is lefutnak. A kész önéletrajzban nem marad tartalom nélküli cím: ha egy szakasz minden sora kiesett (például a tényellenőr törölte), a címe is kimarad. Ez az interjúval készült önéletrajzra és a Word-letöltésre is igaz. Az interjúnál a nyelvi ellenőr csak elírást javíthat, mert ott minden szónak a felhasználótól kell származnia.
 
 ## Böngészőügynök: hirdetések weboldalakról
 
@@ -203,7 +210,7 @@ A részletek: [beadas/2_biztonsagi_audit_es_dokumentacio/biztonsagi_audit_es_dok
 
 - **A hirdetés teljes szövege:** a LinkedIn-értesítő e-mail csak pozíciót, céget, helyszínt és linket tartalmaz, a hirdetés szövegét nem. Mivel a LinkedInről nem töltünk le semmit, a gyors pontozás csak a címből dolgozik, a kiválasztott hirdetés szövegét pedig a felhasználó másolja be (a demóban mind a hat hirdetéshez el van mentve: `data/demo/postings/`).
 - **Modell és sebesség:** az alapértelmezett modell `claude-opus-5-5`. Egy teljes futás akár 11 modellhívás; a 4 perces demóhoz érdemes kimérni, és ha lassú, a `HIRED_MODEL` változóval gyorsabb modellt választani.
-- **Feltöltött önéletrajzok:** a PDF-ből pozíció, betűméret és félkövér szedés alapján rakjuk össze a sorokat, a kéthasábos (oldalsávos) elrendezést hasábonként bontjuk szét. Éles módban ezután a modell rendezi Markdownná, de csak akkor fogadjuk el, ha kódszinten igazolható, hogy szó szerint egyezik a forrással (nincs új szó, és legfeljebb 2% maradt ki); különben a szabályalapú eredmény marad. Word (.docx) fájlból a stílusok és táblázatok alapján készül a Markdown. Szkennelt (képként mentett) PDF-et nem tud olvasni; az eredmény a felületen szerkeszthető.
+- **Feltöltött önéletrajzok:** alapelv, hogy szöveg nem veszhet el: ami a fájlban szövegként szerepel, az a Markdownba kerül. A PDF-ből pozíció, betűméret és félkövér szedés alapján rakjuk össze a sorokat; a kéthasábos (oldalsávos) elrendezést már a szövegdarabok szintjén bontjuk hasábokra, és a külön kirajzolt szóközök is megmaradnak. Word (.docx) fájlból a stílusok (a magyar Word stílusai is), a táblázatok, a szövegdobozok, a SmartArt-ábrák, a fejléc, a lábléc és a lábjegyzetek alapján készül a Markdown. A linkek címe (URL) a link szövege mellé kerül zárójelben, Wordből és PDF-ből is. Éles módban ezután a modell rendezi Markdownná, de csak akkor fogadjuk el, ha kódszinten igazolható, hogy soronként szó szerint egyezik a forrással (nincs új szó, és semmi nem maradt ki, tűrés nélkül); különben a szabályalapú eredmény marad. Képet (pl. fényképet) nem olvasunk be: ha a fájlban kép van, a felület szól róla. Szkennelt (képként mentett) PDF-et ezért nem tud olvasni; az eredmény a felületen szerkeszthető.
 
 ## Javasolt munkamegosztás (3 fő)
 

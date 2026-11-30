@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from . import config
-from .agents import analyzer, browser_scout, critic, fact_checker, matcher, scout, writer
+from .agents import analyzer, browser_scout, critic, fact_checker, matcher, proofreader, scout, writer
 from .browser import Browser, BrowserError
 from .llm import LLM, LLMError
 from .models import Claim, Draft, FactCheck, JobLead, RemovedItem, Review, SearchFilters
@@ -603,6 +603,31 @@ async def apply(
         draft.cv_markdown = fact_checker.restore_lines(draft.cv_markdown, cv_text, must_restore)
         restored, must_restore = must_restore, []
         await run.emit("auto_restored", items=[item.model_dump() for item in restored])
+
+    # Nyelvi ellenőr: helyesírás, nyelvtan, központozás és fordítás a végleges anyagon, minden
+    # futásnál. A javítás nem hozhat új tényt (a kód ellenőrzi), és a kódszintű őr utána is lefut.
+    # A végén az önéletrajzból kikerülnek a tartalom nélküli címek (pl. ha egy szakasz minden
+    # sorát törölte a tényellenőr).
+    await run.emit("agent_start", agent="proofreader", detail="Helyesírás, nyelvtan és fordítás ellenőrzése")
+    draft.cv_markdown, draft.cover_letter_markdown, proof = await proofreader.proofread(
+        llm,
+        cv_markdown=draft.cv_markdown,
+        letter_markdown=draft.cover_letter_markdown,
+        language=analysis.language,
+        timeout=config.PROOFREAD_TIMEOUT,
+    )
+    guarded = _code_guard(draft, cv_text, evidence, analysis, table, posting_text)
+    _tidy_blank_lines(draft)
+    draft.cv_markdown = proofreader.drop_empty_headings(draft.cv_markdown)
+    await run.emit("agent_done", agent="proofreader", detail=f"Nyelvi ellenőrzés: {proof.summary()}")
+    await run.emit(
+        "proofread",
+        applied=[item.model_dump() for item in proof.applied],
+        rejected=[item.model_dump() for item in proof.rejected],
+        warnings=proof.warnings,
+        skipped=proof.skipped,
+        removed=[claim.model_dump() for claim in guarded],
+    )
 
     requirement_text = {req.id: req for req in analysis.requirements}
     gaps = [

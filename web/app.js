@@ -10,7 +10,9 @@ const AGENTS = [
   { id: "writer", name: "Író", role: "átírja a CV-t és a levelet", loop: true },
   { id: "fact_checker", name: "Tényellenőr", role: "kitalált állítások kiszűrése", loop: true },
   { id: "critic", name: "HR-kritikus", role: "1–10 pont, indoklással", loop: true },
+  { id: "proofreader", name: "Nyelvi ellenőr", role: "helyesírás, nyelvtan, fordítás", after: true },
 ];
+const PROOF_KIND = { helyesiras: "helyesírás", nyelvtan: "nyelvtan", kozpontozas: "központozás", forditas: "fordítás" };
 const AGENT_NAME = Object.fromEntries(AGENTS.map((agent) => [agent.id, agent.name]));
 
 const STATUS_LABEL = { bizonyitek: "bizonyíték", reszleges: "részleges", hianyzik: "hiányzik" };
@@ -177,12 +179,13 @@ function ticker(text, mode) {
 
 // --- ügynöksáv ------------------------------------------------------------
 
-// Az első három ügynök egy sorban, a hurokban dolgozó három pedig közös keretben.
+// Az első három ügynök egy sorban, a hurokban dolgozó három közös keretben, a nyelvi ellenőr a hurok után.
 function drawPipeline() {
   const pipeline = $("pipeline");
   pipeline.replaceChildren();
   const loop = el("div", "loop-group");
   loop.append(el("span", "loop-tag", "HUROK"));
+  const after = [];
   AGENTS.forEach((agent, index) => {
     const box = el("div", "agent");
     box.id = `agent-${agent.id}`;
@@ -194,11 +197,16 @@ function drawPipeline() {
       el("div", "role", agent.role),
       el("div", "detail"),
     );
+    if (agent.after) {
+      after.push(box);
+      return;
+    }
     const target = agent.loop ? loop : pipeline;
     if (target === loop ? loop.children.length > 1 : index > 0) target.append(el("span", "connector", "→"));
     target.append(box);
   });
   pipeline.append(el("span", "connector", "→"), loop);
+  for (const box of after) pipeline.append(el("span", "connector", "→"), box);
 }
 
 function setAgent(id, status, detail, timeText) {
@@ -569,6 +577,44 @@ function showResult(event) {
   reveal(card);
 }
 
+// Nyelvi ellenőr: a beírt javítások, a jelzett (nem javított) sorok és az elvetett javaslatok az
+// utolsó kör kártyáján.
+function showProofread(e) {
+  const cards = document.querySelectorAll(".round");
+  if (!cards.length) return;
+  const block = stage(cards[cards.length - 1].id.replace("round-", ""), "proofreader");
+  if (e.skipped) {
+    block.append(el("div", "restore", "A modell nem válaszolt időben: csak a szabályalapú javítások (írásjel, szóköz, ismétlődő szó, címek nyelve) futottak le."));
+  }
+  if (!e.applied.length && !e.warnings.length && !e.removed.length && !e.skipped) {
+    block.append(el("div", "fc-ok", "Nem talált helyesírási, nyelvtani vagy fordítási hibát."));
+  }
+  for (const item of e.applied) {
+    const row = el("div", "proof-fix");
+    const where = item.where === "level" ? "levél" : "önéletrajz";
+    row.append(
+      el("span", "proof-kind", `${PROOF_KIND[item.kind] || item.kind} · ${where}`),
+      el("del", "", item.original),
+      el("span", "proof-arrow", "→"),
+      el("ins", "", item.corrected),
+      el("span", "why", item.reason),
+    );
+    block.append(row);
+  }
+  for (const text of e.warnings) block.append(el("div", "restore", text));
+  for (const claim of e.removed) {
+    const removed = el("div", "removed");
+    removed.append(el("span", "", "Javítás után törölve: "), el("del", "", claim.text), el("span", "why", claim.reason));
+    block.append(removed);
+  }
+  if (e.rejected.length) {
+    const list = el("details", "proof-rejected");
+    list.append(el("summary", "", `${e.rejected.length} javaslatot a kód nem írt be (új tényt hozott volna, vagy nem találta a szövegben)`));
+    for (const item of e.rejected) list.append(el("div", "omitted", `„${item.original}” → „${item.corrected}” – ${item.reason}`));
+    block.append(list);
+  }
+}
+
 // --- eseményfolyam --------------------------------------------------------
 
 const HANDLERS = {
@@ -617,6 +663,7 @@ const HANDLERS = {
       block.append(row);
     }
   },
+  proofread: showProofread,
   review: showReview,
   result: showResult,
   keyword: (e) => {
@@ -870,6 +917,134 @@ async function suggestKeyword() {
   }
 }
 
+// --- önéletrajz készítése beszélgetéssel --------------------------------------
+
+// Akinek nincs önéletrajza, a HIRED kikérdezi, és a válaszaiból összeállítja. A beszélgetést itt,
+// a böngészőben tartjuk, és minden körben az egészet küldjük el (a szerver nem tárol semmit).
+// Ha a felhasználó bezárja az ablakot, a beszélgetés megmarad, és ott folytathatja.
+function setupCvChat(onUse) {
+  const dialog = $("cv-chat-dialog");
+  // done: a bot szerint kész az önéletrajz. Betölteni és letölteni csak akkor lehet, ha a felhasználó
+  // a kész önéletrajzot kifejezetten jóváhagyta; ha utána bármi változik, a jóváhagyás elvész.
+  const chat = { messages: [], cv: "", busy: false, started: false, done: false };
+
+  const addBubble = (role, text) => {
+    const bubble = el("div", `chat-msg ${role}`);
+    for (const [index, paragraph] of text.split("\n").entries()) {
+      if (index) bubble.append(el("br"));
+      bubble.append(document.createTextNode(paragraph));
+    }
+    $("cv-chat-log").append(bubble);
+    $("cv-chat-log").scrollTop = $("cv-chat-log").scrollHeight;
+    return bubble;
+  };
+  const approved = () => chat.done && !chat.busy && Boolean(chat.cv.trim()) && $("cv-chat-approve").checked;
+  const syncApproval = () => {
+    const ok = approved();
+    for (const id of ["cv-chat-use", "cv-chat-pdf", "cv-chat-docx"]) $(id).disabled = !ok;
+    $("cv-chat-approve").disabled = !(chat.done && !chat.busy && chat.cv.trim());
+    $("cv-chat-approve-row").classList.toggle("ready", chat.done && !ok);
+    $("cv-chat-status").textContent = ok ? "Jóváhagyva" : chat.done ? "Kész – nézd át és hagyd jóvá" : "Vázlat – még nincs jóváhagyva";
+    $("cv-chat-status").classList.toggle("approved", ok);
+  };
+  const showCv = () => {
+    $("cv-chat-preview").innerHTML = chat.cv.trim()
+      ? renderMarkdown(chat.cv)
+      : '<p class="hint">Itt jelenik meg az önéletrajzod, ahogy válaszolsz.</p>';
+    $("cv-chat-approve").checked = false;  // új tartalom: újra át kell nézni
+    syncApproval();
+  };
+  const setBusy = (busy) => {
+    chat.busy = busy;
+    $("cv-chat-send").disabled = busy;
+    $("cv-chat-text").disabled = busy;
+    syncApproval();
+  };
+
+  async function step() {
+    setBusy(true);
+    const typing = addBubble("bot typing", "…");
+    try {
+      const turn = await api("/api/cv/chat", { messages: chat.messages, cv_markdown: chat.cv });
+      typing.remove();
+      chat.messages.push({ role: "bot", text: turn.reply, topic: turn.topic });
+      addBubble("bot", turn.reply);
+      chat.cv = turn.cv_markdown;
+      chat.done = Boolean(turn.done);
+      $("cv-chat-note").textContent = turn.note || "";
+      showCv();
+    } catch (error) {
+      typing.remove();
+      // A sikertelen válasz ne maradjon a beszélgetésben: így újraküldhető.
+      if (chat.messages.at(-1)?.role === "user") {
+        $("cv-chat-text").value = chat.messages.pop().text;
+        $("cv-chat-log").lastElementChild?.remove();
+      } else {
+        chat.started = false;  // az üdvözlés sem jött meg: a következő megnyitáskor újrapróbáljuk
+      }
+      $("cv-chat-note").textContent = error.message;
+    } finally {
+      setBusy(false);
+      $("cv-chat-text").focus();
+    }
+  }
+
+  const start = () => {
+    chat.messages = [];
+    chat.cv = "";
+    chat.done = false;
+    $("cv-chat-log").replaceChildren();
+    $("cv-chat-note").textContent = "";
+    showCv();
+    chat.started = true;
+    step();
+  };
+
+  $("cv-chat-open").addEventListener("click", () => {
+    dialog.showModal();
+    if (!chat.started) start();
+    else $("cv-chat-text").focus();
+  });
+  $("cv-chat-close").addEventListener("click", () => dialog.close());
+  $("cv-chat-reset").addEventListener("click", () => {
+    if (chat.busy) return;
+    if (chat.messages.some((message) => message.role === "user") && !confirm("Elölről kezded? Az eddigi válaszaid elvesznek.")) return;
+    start();
+  });
+  $("cv-chat-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = $("cv-chat-text").value.trim();
+    if (!text || chat.busy) return;
+    chat.messages.push({ role: "user", text });
+    addBubble("user", text);
+    $("cv-chat-text").value = "";
+    step();
+  });
+  $("cv-chat-text").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      $("cv-chat-form").requestSubmit();
+    }
+  });
+  $("cv-chat-approve").addEventListener("change", syncApproval);
+  $("cv-chat-pdf").addEventListener("click", () => {
+    if (approved()) printDocument(chat.cv, documentTitle("Önéletrajz", chat.cv));
+  });
+  $("cv-chat-docx").addEventListener("click", async () => {
+    if (!approved()) return;
+    try {
+      await downloadDocx("oneletrajz.docx", chat.cv, documentTitle("Önéletrajz", chat.cv));
+    } catch (error) {
+      $("cv-chat-note").textContent = error.message;
+    }
+  });
+  $("cv-chat-use").addEventListener("click", () => {
+    if (!approved()) return;
+    dialog.close();
+    onUse(chat.cv);
+  });
+}
+
 // --- indulás --------------------------------------------------------------
 
 async function init() {
@@ -926,6 +1101,16 @@ async function init() {
   });
   const clearDemo = () => { demoSelect.value = ""; demoSelect.classList.remove("selected"); };
 
+  setupCvChat((cv) => {
+    $("cv-text").value = cv;
+    $("cv-note").textContent = "Az általad jóváhagyott önéletrajz betöltve – itt is átírhatod, mielőtt továbblépsz.";
+    $("form-error").textContent = "";
+    clearDemo();
+    forgetJob();
+    suggestKeyword();
+    reveal($("cv-text"), "center");
+  });
+
   $("letter-file").addEventListener("change", async (event) => {
     const file = event.target.files[0];
     if (!file) return;
@@ -967,7 +1152,7 @@ async function init() {
       const parsed = await api("/api/cv/parse", { filename: file.name, content_base64: btoa(binary) });
       $("cv-text").value = parsed.text;
       const how = parsed.method === "ai"
-        ? "a modell rendezte, a kód ellenőrizte, hogy szó szerint egyezik az eredetivel"
+        ? "a modell rendezte; a kód ellenőrizte, hogy minden szó és minden sor változatlanul megmaradt, és semmi nem került hozzá"
         : "szabályok alapján";
       $("cv-note").textContent = (parsed.converted
         ? `„${file.name}” Markdownná alakítva (${how}) – nézd át, és javítsd, ha valami elcsúszott.`

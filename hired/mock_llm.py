@@ -22,6 +22,7 @@ from .models import (
     BrowsedJob,
     BrowseStep,
     Claim,
+    CvChatTurn,
     PostingPage,
     CriterionScore,
     Draft,
@@ -589,6 +590,46 @@ def _critic(inputs: dict[str, str]) -> Review:
     return Review(criteria=criteria, summary=summary, improvements=improvements)
 
 
+# --- önéletrajz-interjú --------------------------------------------------------
+
+
+def _cv_interviewer(inputs: dict[str, str]) -> CvChatTurn:
+    """Szabályalapú kérdező: sorra veszi a témákat, és a válaszokat szó szerint rendezi önéletrajzzá."""
+    from .agents.cv_interviewer import (
+        DONE, FINISH, FINISHED, SKIP, TOPICS, CvChatMessage, answered_topics, assemble_cv, next_topic,
+    )
+
+    messages = [CvChatMessage(**item) for item in json.loads(inputs.get("conversation") or "[]")]
+    cv_markdown = assemble_cv(messages)
+    last_user = next((message.text for message in reversed(messages) if message.role == "user"), "")
+    topic = next_topic(messages)
+    if FINISH.match(last_user) and "egyeb" in answered_topics(messages):
+        topic = DONE
+    finished_before = any(message.role == "bot" and message.topic == DONE for message in messages)
+    if finished_before and not FINISH.match(last_user):
+        return CvChatTurn(
+            reply="Szabályalapú (mock) módban utólagos módosítást nem tudok beírni. Ha valami nem stimmel, "
+            "ne hagyd jóvá: kezdd újra, vagy a betöltés után javítsd a szövegmezőben.",
+            topic=DONE, cv_markdown=cv_markdown, done=True,
+        )
+    if topic == DONE:
+        return CvChatTurn(reply=FINISHED, topic=DONE, cv_markdown=cv_markdown, done=True)
+    question = next(question for topic_id, _, question in TOPICS if topic_id == topic)
+    thanks = "Köszönöm! " if last_user and not SKIP.match(last_user) else "Rendben. "
+    return CvChatTurn(reply=thanks + question, topic=topic, cv_markdown=cv_markdown, done=False)
+
+
+# --- nyelvi ellenőr --------------------------------------------------------------
+
+
+def _proofreader(inputs: dict[str, str]) -> BaseModel:
+    """A szabályalapú módban nincs modellkorrektor: a nyelvi ellenőr szabályalapú javításai
+    (írásjelek, szóközök, ismétlődő szó, címek nyelve) a proofreader.proofread-ben így is lefutnak."""
+    from .agents.proofreader import Proofread
+
+    return Proofread(corrections=[])
+
+
 _HANDLERS = {
     "scout": _scout,
     "browser_scout": _browser_scout,
@@ -600,6 +641,8 @@ _HANDLERS = {
     "writer": _writer,
     "fact_checker": _fact_checker,
     "critic": _critic,
+    "cv_interviewer": _cv_interviewer,
+    "proofreader": _proofreader,
 }
 
 

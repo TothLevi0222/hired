@@ -1,9 +1,10 @@
 """Önéletrajz-formázó: a PDF-ből kinyert sorokból tiszta Markdown – szó szerint, hozzáadás nélkül.
 
 A modell csak a szerkezetet rakja rendbe (név, szakaszok, tételek, felsorolások, tördelt sorok).
-Hogy tényleg semmit nem talált ki és semmit nem hagyott ki, azt kódszinten ellenőrizzük: a
-kimenet minden szava szerepel a forrásban, és a forrás szavainak legalább 98%-a a kimenetben.
-Ha ez nem teljesül, a szabályalapú átalakítás eredménye marad.
+Hogy tényleg semmit nem talált ki, semmit nem hagyott ki és semmit nem írt át, azt kódszinten
+ellenőrizzük (check_faithful): a szavak pontosan ugyanazok, és a forrás minden sora változatlan
+szórendben megtalálható a kimenetben. Ha bármelyik nem teljesül, a szabályalapú átalakítás
+eredménye marad – adatvesztés nélkül.
 """
 
 from __future__ import annotations
@@ -23,8 +24,10 @@ sorrendben; minden sor elején [betűméret, félkövér] jelzés áll. Készít
 Szigorú szabályok:
 - SZÓ SZERINT dolgozz: egyetlen szót, számot, dátumot, nevet se adj hozzá, se hagyj ki, se írj át,
   se fordíts le. Helyesírást se javíts. Csak a sorrendet, a tördelést és a Markdown-jeleket alakíthatod.
-- Az eredményt kódszintű ellenőrzés hasonlítja össze a forrással; ha új szó kerül bele vagy szöveg
-  marad ki, az eredményedet eldobjuk.
+- Egy forrássor szövegét ne bontsd szét és ne rendezd át: a sorokat egészben mozgathatod, a soron
+  belüli szórend és írásjelek (pont, @, +, %, /) maradjanak. A zárójeles linkcímeket is hagyd meg.
+- Az eredményt kódszintű ellenőrzés hasonlítja össze a forrással; ha új szó kerül bele, szöveg
+  marad ki, vagy egy sor szövege megváltozik, az eredményedet eldobjuk.
 
 Szerkezet:
 - `# Név` legfelül, alatta az elérhetőségek egy sorban vagy felsorolásként.
@@ -47,25 +50,49 @@ def _tokens(text: str) -> list[str]:
     return [token.lower() for token in _TOKEN.findall(text)]
 
 
-def check_faithful(source: str, markdown: str, *, max_missing: float = 0.02) -> str | None:
-    """None, ha a markdown hű a forráshoz; különben a hiba rövid leírása."""
+# Soronkénti összevetéshez: betűk, számok és a jelentést hordozó jelek (e-mail-cím, telefonszám,
+# százalék, URL, C#, C++). A Markdown-jelek, a szóköz, a kötőjel és a többi írásjel nem számít,
+# így a tördelés, a felsorolásjel és a címsorjel szabadon változhat.
+_NOT_FLAT = re.compile(r"[^\w%+@/.&€$£#]+")
+_MD_HEADING = re.compile(r"(?m)^\s{0,3}#{1,6}\s+")
+
+
+def _flat(text: str) -> str:
+    return _NOT_FLAT.sub("", _MD_HEADING.sub("", text).lower())
+
+
+def check_faithful(source: str, markdown: str) -> str | None:
+    """None, ha a markdown szó szerint hű a forráshoz; különben a hiba rövid leírása.
+
+    Mindhárom feltétel kötelező, tűréshatár nincs:
+    - nincs új szó, és egyik szó sem szerepel többször, mint a forrásban;
+    - egyetlen szó sem maradt ki (az elválasztott szó összeillesztése – „fejlesz-” + „tés” →
+      „fejlesztés” – megengedett);
+    - a forrás minden sorának szövege változatlan szórendben megvan a kimenetben. A modell sorokat
+      egészben mozgathat és tördelhet, de soron belül nem írhat át semmit: két munkahely dátuma nem
+      cserélődhet fel, és a C1-ből sem lehet B1, akkor sem, ha a „B1” máshol szerepel a forrásban.
+    """
     source_tokens = _tokens(source)
-    source_set = set(source_tokens)
-    # elválasztott szavak összeillesztése megengedett: „fejlesz” + „tés” → „fejlesztés”
-    joined = {a + b for a, b in zip(source_tokens, source_tokens[1:])}
-    added = [token for token in _tokens(markdown) if token not in source_set and token not in joined]
-    if added:
-        return f"új szavak: {', '.join(sorted(set(added))[:8])}"
+    need = Counter(source_tokens)
+    joined = Counter(a + b for a, b in zip(source_tokens, source_tokens[1:]))
     have = Counter(_tokens(markdown))
+    added = sorted(token for token, count in have.items() if count > need[token] + joined[token])
+    if added:
+        return f"új szavak: {', '.join(added[:8])}"
+    surplus = Counter({token: count - need[token] for token, count in have.items() if count > need[token]})
     for a, b in zip(source_tokens, source_tokens[1:]):
-        if have[a + b]:
+        if surplus[a + b] > 0:  # a kimenet „fejlesztés”-e a forrás „fejlesz” + „tés” párját fedi
+            surplus[a + b] -= 1
             have[a] += 1
             have[b] += 1
-    need = Counter(source_tokens)
-    missing = sum(max(0, count - have[token]) for token, count in need.items())
-    if missing > max(2, len(source_tokens) * max_missing):
-        lost = [token for token, count in need.items() if have[token] < count]
+    lost = [token for token, count in need.items() if have[token] < count]
+    if lost:
+        missing = sum(need[token] - have[token] for token in lost)
         return f"kimaradt szöveg ({missing} szó, pl. {', '.join(lost[:8])})"
+    flat = _flat(markdown)
+    for line in source.splitlines():
+        if _flat(line) not in flat:
+            return f"átírt sor: „{line.strip()[:80]}”"
     return None
 
 

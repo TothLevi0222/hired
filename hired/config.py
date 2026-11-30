@@ -20,6 +20,9 @@ TARGET_SCORE = int(os.getenv("HIRED_TARGET_SCORE", "8"))
 # ha a modell (pl. egy beragadt OmniRoute-szolgáltató) nem válaszol, a kódszintű őr még lefut,
 # és a körben ellenőrzött változat marad – a futás nem áll percekig a végén.
 FINAL_CHECK_TIMEOUT = float(os.getenv("HIRED_FINAL_CHECK_TIMEOUT", "120"))
+# A nyelvi ellenőrre (helyesírás, nyelvtan, fordítás) legfeljebb ennyit várunk (mp); utána csak a
+# szabályalapú javítások futnak le.
+PROOFREAD_TIMEOUT = float(os.getenv("HIRED_PROOFREAD_TIMEOUT", "90"))
 TOP_N = int(os.getenv("HIRED_TOP_N", "5"))
 # A mock ügynökök mesterséges késleltetése, hogy a felületen látszódjon a folyamat.
 MOCK_DELAY = float(os.getenv("HIRED_MOCK_DELAY", "0.8"))

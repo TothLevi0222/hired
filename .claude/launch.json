@@ -28,6 +28,15 @@
                                                    "8001"
                                                ],
                                "port":  8001
+                           },
+                           {
+                               "name":  "hired-mock",
+                               "runtimeExecutable":  "cmd",
+                               "runtimeArgs":  [
+                                                   "/c",
+                                                   "set HIRED_LLM=mock&& set HIRED_MOCK_DELAY=0.1&& .venv\\Scripts\\python -m uvicorn hired.server:app --port 8002"
+                                               ],
+                               "port":  8002
                            }
                        ]
 }

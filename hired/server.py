@@ -21,10 +21,10 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
 from . import config, keycheck, orchestrator
-from .agents import browser_scout, cv_formatter
+from .agents import browser_scout, cv_formatter, cv_interviewer, proofreader
 from .browser import PROFESSION_REGIONS, BrowserError, check_url, make_browser, profession_search_url
 from .models import SearchFilters
-from .cv_parser import CvParseError, extract_text, letter_text, lines_to_markdown, pdf_lines
+from .cv_parser import CvParseError, extract_text, image_count, letter_text, lines_to_markdown, pdf_lines
 from .llm import FallbackLLM, LLMError, OpenAICompatLLM, make_llm
 from .mock_llm import MockLLM
 from .docx_export import markdown_to_docx
@@ -273,9 +273,9 @@ class DocxRequest(BaseModel):
 
 @app.post("/api/export/docx")
 async def export_docx(request: DocxRequest) -> Response:
-    """Az igazított önéletrajz vagy levél Word-fájlként."""
+    """Az igazított önéletrajz vagy levél Word-fájlként (tartalom nélküli cím nem kerül bele)."""
     return Response(
-        content=markdown_to_docx(request.markdown, request.title),
+        content=markdown_to_docx(proofreader.drop_empty_headings(request.markdown), request.title),
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     )
 
@@ -303,6 +303,20 @@ def demo_cvs() -> list[dict]:
     ]
 
 
+def _images_note(filename: str, data: bytes) -> str:
+    """A képeket (fénykép, ikon) nem olvassuk be: ha egyen szöveg is volt, azt a felhasználó írja be."""
+    count = image_count(filename, data)
+    if not count:
+        return ""
+    what = "1 kép van, pl. fénykép" if count == 1 else f"{count} kép van, pl. fénykép vagy ikon"
+    return f"a fájlban {what} – a képeket nem olvasom be; ha valamelyiken szöveg is volt, azt írd be kézzel"
+
+
+def _with_note(result: dict, *notes: str) -> dict:
+    note = "; ".join(note for note in notes if note)
+    return {**result, "note": note} if note else result
+
+
 @app.post("/api/cv/parse")
 async def parse_cv(file: CvFile) -> dict:
     name = file.filename.lower()
@@ -313,15 +327,18 @@ async def parse_cv(file: CvFile) -> dict:
             return {"text": letter_text(file.filename, data), "converted": False, "method": "rules"}
         if not name.endswith(".pdf"):
             # converted: átalakítottuk (a felület ezt jelzi, mert érdemes átnézni).
-            return {"text": extract_text(file.filename, data), "converted": name.endswith(".docx"), "method": "rules"}
+            text = extract_text(file.filename, data)
+            result = {"text": text, "converted": name.endswith(".docx"), "method": "rules"}
+            return _with_note(result, _images_note(file.filename, data))
         lines = pdf_lines(data)
         rules = lines_to_markdown(lines).strip()
+        images = _images_note(file.filename, data)
     except (binascii.Error, CvParseError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # egy furcsa fájl se legyen 500-as szerverhiba
         raise HTTPException(status_code=422, detail="Ezt a fájlt nem sikerült beolvasni.") from exc
     if llm.mode == "mock":
-        return {"text": rules, "converted": True, "method": "rules"}
+        return _with_note({"text": rules, "converted": True, "method": "rules"}, images)
     # A modell rendezi a szerkezetet; ha bármit hozzátett vagy kihagyott, a szabályalapú eredmény marad.
     # Legfeljebb CV_FORMAT_TIMEOUT másodpercig várunk rá (közös kulcsnál a rate limit miatt percekig
     # is tarthatna), utána a már kész szabályalapú változat megy.
@@ -332,8 +349,8 @@ async def parse_cv(file: CvFile) -> dict:
     except Exception as exc:
         markdown, problem = None, f"A modell nem tudta átrendezni ({exc or type(exc).__name__}) – szabályalapú átalakítás."
     if markdown is None:
-        return {"text": rules, "converted": True, "method": "rules", "note": problem}
-    return {"text": markdown.strip(), "converted": True, "method": "ai"}
+        return _with_note({"text": rules, "converted": True, "method": "rules"}, problem, images)
+    return _with_note({"text": markdown.strip(), "converted": True, "method": "ai"}, images)
 
 
 class KeywordRequest(BaseModel):
@@ -356,6 +373,37 @@ async def cv_keyword(request: KeywordRequest) -> dict:
     if suggestion is None or not suggestion.keyword:
         suggestion = await browser_scout.suggest_keyword(MockLLM(), cv_text)
     return {"keyword": suggestion.keyword, "reason": suggestion.reason}
+
+
+class CvChatRequest(BaseModel):
+    messages: list[cv_interviewer.CvChatMessage] = Field(default_factory=list, max_length=200)
+    cv_markdown: str = Field("", max_length=MAX_TEXT)
+
+
+# Egy interjúkörre legfeljebb ennyit várunk (modellhívás, szükség esetén egy javítókör, a végén nyelvi
+# ellenőrzés – lásd cv_interviewer.TURN_BUDGET); utána (vagy modellhibánál) a szabályalapú kérdező folytatja.
+CV_CHAT_TIMEOUT = cv_interviewer.TURN_BUDGET + 10
+
+
+@app.post("/api/cv/chat")
+async def cv_chat(request: CvChatRequest) -> dict:
+    """Önéletrajz-interjú: a felhasználó válaszaiból lépésenként önéletrajz készül (önéletrajz nélkül
+    érkezőknek). A böngésző minden körben a teljes beszélgetést küldi; a szerver nem tárol semmit."""
+    if sum(len(message.text) for message in request.messages) > MAX_TEXT:
+        raise HTTPException(status_code=422, detail="A beszélgetés túl hosszú lett – töltsd be az önéletrajzot, és ott írd át.")
+    for message in request.messages:
+        if message.role not in ("bot", "user"):
+            raise HTTPException(status_code=422, detail="Ismeretlen üzenettípus.")
+        message.text = orchestrator.strip_hidden(message.text)
+    try:
+        turn, note = await asyncio.wait_for(
+            cv_interviewer.chat_turn(llm, request.messages, request.cv_markdown), timeout=CV_CHAT_TIMEOUT
+        )
+    except Exception as exc:  # időtúllépés, modellhiba: a szabályalapú kérdező kérdez tovább
+        turn, note = await cv_interviewer.fallback_turn(
+            request.messages, request.cv_markdown, str(exc) or type(exc).__name__
+        )
+    return {**turn.model_dump(), "note": note}
 
 
 @app.get("/api/postings/{job_id}")
