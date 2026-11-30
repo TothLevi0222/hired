@@ -8,11 +8,11 @@ Záróprojekt · tervdokumentum · 2026. november
 
 ## 1. A csapat és a hozzájárulások
 
-| Név | E-mail | Tervezett hozzájárulás |
-|---|---|---|
-| Tóth Levente | (e-mail eltávolítva) | **Ügynökréteg és háttérrendszer:** karmester (orchestrator), közös LLM-réteg (univerzális API-kulcs bármely szolgáltatóhoz / OmniRoute / Claude / mock, demóbiztosíték), böngészőügynök (Profession.hu, karrieroldalak), FastAPI-szerver és élő eseményfolyam, teljesítmény és hibatűrés (újrapróbálás, beragadt szolgáltató kezelése). |
-| Tolnai-Tóth Zétény | (e-mail eltávolítva) | **Tartalomügynökök és minőség:** író, tényellenőr (modell + kódszintű őr), HR-kritikus és a szintenkénti szempontrendszer, promptok finomítása, kiértékelés (a kitalált állítások kiszűrése, pontszámok körönként), tesztek. |
-| Vass Gergő Dániel | (e-mail eltávolítva) | **Termék, felület és adatok:** projektkoncepció és összefoglaló, webes felület (élő ügynökkövetés, pontszámgörbe, letöltés), önéletrajz-beolvasás (PDF, Word → Markdown), demóadatok (önéletrajzok, hirdetések, értesítő e-mailek), saját postafiók (IMAP) mint értesítőforrás, demó-forgatókönyv és bemutató. |
+| Név | Tervezett hozzájárulás |
+|---|---|
+| Tóth Levente | **Ügynökréteg és háttérrendszer:** karmester (orchestrator), közös LLM-réteg (univerzális API-kulcs bármely szolgáltatóhoz / OmniRoute / Claude / mock, demóbiztosíték), böngészőügynök (Profession.hu, karrieroldalak), FastAPI-szerver és élő eseményfolyam, teljesítmény és hibatűrés (újrapróbálás, beragadt szolgáltató kezelése). |
+| Tolnai-Tóth Zétény | **Tartalomügynökök és minőség:** író, tényellenőr (modell + kódszintű őr), HR-kritikus és a szintenkénti szempontrendszer, promptok finomítása, kiértékelés (a kitalált állítások kiszűrése, pontszámok körönként), tesztek. |
+| Vass Gergő Dániel | **Termék, felület és adatok:** projektkoncepció és összefoglaló, webes felület (élő ügynökkövetés, pontszámgörbe, letöltés), önéletrajz-beolvasás (PDF, Word → Markdown), demóadatok (önéletrajzok, hirdetések, értesítő e-mailek), saját postafiók (IMAP) mint értesítőforrás, demó-forgatókönyv és bemutató. |
 
 A feladatmegosztás javaslat. A közös részeket (architektúra, kódáttekintés, demó) hárman együtt végezzük.
 
@@ -71,7 +71,7 @@ A HIRED egy jelentkezés-asszisztens: a felhasználó oldalán áll, és segít 
 | Demóadatok | kitalált önéletrajzok és hirdetések (`data/demo`) | fejlesztés, tesztek, bemutató | a repóban |
 | API-kulcs | a felhasználó (vagy a tanár) adja meg a felületen vagy a `kulcs_beallitas.bat`-tal | modellhívások | csak az adott gépen: a memóriában, vagy kérésre a `.env`-ben; a felületre sosem kerül vissza |
 
-A csapattagok neve és elérhetősége (a beadáshoz) kivételével valódi személyes adat nem kerül a repóba: a demó-önéletrajzok, hirdetések és e-mailek kitaláltak. Az API-kulcsok a `.env` fájlban vannak, ami nincs verziókezelve.
+A csapattagok nevén kívül valódi személyes adat nem kerül a repóba: a demó-önéletrajzok, hirdetések és e-mailek kitaláltak. Az API-kulcsok a `.env` fájlban vannak, ami nincs verziókezelve.
 
 ### Refusal Criteria (mikor utasít el)
 

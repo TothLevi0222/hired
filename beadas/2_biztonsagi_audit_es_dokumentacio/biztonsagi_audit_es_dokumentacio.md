@@ -8,11 +8,11 @@
 
 ## 1. A csapat és az egyéni hozzájárulások
 
-| Név | E-mail | Egyéni hozzájárulás |
-|---|---|---|
-| Tóth Levente | (e-mail eltávolítva) | Karmester, közös LLM-réteg (OmniRoute / Claude / mock, streamelés, újrapróbálás), FastAPI-szerver, böngészőügynök (Profession.hu, karrieroldalak, előretöltés). A biztonsági audit: támadástesztek, az SSRF, a DNS-rebinding és a méretkorlátok javítása. |
-| Tolnai-Tóth Zétény | (e-mail eltávolítva) | Író, tényellenőr, HR-kritikus és a szintenkénti szempontrendszer. A kitalált állítások elleni többrétegű védelem (kódszintű őrök), promptinjekció elleni szabály minden ügynöknél, a tényellenőr túl hosszú válaszának javítása, tesztek. |
-| Vass Gergő Dániel | (e-mail eltávolítva) | Koncepció és projektösszefoglaló, webes felület (élő követés, összevetés, letöltés), biztonságos megjelenítés (HTML-escape, csak http(s) linkek), önéletrajz-beolvasás (PDF, Word) és a Word-tömörítési bomba elleni védelem, demóadatok, dokumentáció. |
+| Név | Egyéni hozzájárulás |
+|---|---|
+| Tóth Levente | Karmester, közös LLM-réteg (OmniRoute / Claude / mock, streamelés, újrapróbálás), FastAPI-szerver, böngészőügynök (Profession.hu, karrieroldalak, előretöltés). A biztonsági audit: támadástesztek, az SSRF, a DNS-rebinding és a méretkorlátok javítása. |
+| Tolnai-Tóth Zétény | Író, tényellenőr, HR-kritikus és a szintenkénti szempontrendszer. A kitalált állítások elleni többrétegű védelem (kódszintű őrök), promptinjekció elleni szabály minden ügynöknél, a tényellenőr túl hosszú válaszának javítása, tesztek. |
+| Vass Gergő Dániel | Koncepció és projektösszefoglaló, webes felület (élő követés, összevetés, letöltés), biztonságos megjelenítés (HTML-escape, csak http(s) linkek), önéletrajz-beolvasás (PDF, Word) és a Word-tömörítési bomba elleni védelem, demóadatok, dokumentáció. |
 
 ---
 
