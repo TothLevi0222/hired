@@ -1,0 +1,54 @@
+# HIRED – változásnapló
+
+Mi változott és mikor, a legújabb felül. A „Folyamatban” rész a még nem commitolt munkát mutatja, a dátumos részek a git-előzményekből készülnek (zárójelben a commit).
+
+_Utolsó frissítés: 2026-11-30 17:56_
+
+## Folyamatban (még nincs commitolva)
+
+- **Önéletrajz-interjú (chatbot)** – átdolgozva, commitra vár. Akinek még nincs önéletrajza, az „Önéletrajz készítése beszélgetéssel” gombbal témánként végigkérdezi a HIRED (név, elérhetőség, cél, tanulmányok, tapasztalat, projektek, készségek, nyelvek), a részletekre is rákérdez (feladatok, eszközök, időszak), és minden válasz után élő előnézetben frissíti az önéletrajzot. A válaszokat nem másolja be, hanem igényesen, kicsit bővebben megfogalmazza. Új adatot nem tehet hozzá: a kód körönként ellenőrzi, hogy a számok, elérhetőségek, nevek, technológiák, tulajdonság- és szintszavak, a tételek címsorai, a készség- és nyelvlista és a folyó szöveg mondatai a felhasználó válaszaiból jönnek-e. Ha nem, a modell egyszer visszakapja javításra, utána a kód kiveszi, és a chat megmutatja, mit. A kész önéletrajzot a felületen jóvá kell hagyni, mielőtt a HIRED használná vagy letölthetné. A telefonszámot magyar szabvány szerint formázza (06301234567 → +36 30 123 4567). Egy interjúkörre legfeljebb 130 mp-et vár; modellhiba vagy időtúllépés esetén szabályalapú kérdező folytatja. A beszélgetést a böngésző tartja, a szerver nem tárol semmit.
+  Fájlok: `hired/agents/cv_interviewer.py`, `hired/models.py` (`CvChatTurn`), `hired/mock_llm.py`, `hired/server.py` (új végpont: `POST /api/cv/chat`), `web/` (chatablak és jóváhagyás), `tests/test_cv_interview.py` (29 teszt).
+- **Nyelvi ellenőr** – kész, commitra vár. Minden futás végén átnézi a végleges önéletrajzot és levelet: helyesírás, nyelvtan, központozás, fordítás. A modell javítását a kód csak akkor írja be, ha a hibás rész szó szerint megvan, és a javítás nem változtat számot vagy elérhetőséget, és nem hoz új tartalmat. A biztonságos javításokat szabályok végzik, így mock módban is lefutnak. A tartalom nélküli szakaszcímek kimaradnak, a Word-letöltésből is. Az önéletrajz-interjúnál csak elírást javíthat. Időkorlát: `HIRED_PROOFREAD_TIMEOUT` (90 mp).
+  Fájlok: `hired/agents/proofreader.py`, `hired/orchestrator.py`, `hired/config.py`, `tests/test_proofreader.py`.
+- **Önéletrajz-beolvasás adatvesztés nélkül** – kész, commitra vár. Ami a feltöltött fájlban szövegként szerepel, az a Markdownba kerül: a Word fejléce, lábléce, lábjegyzetei, szövegdobozai és SmartArt-szövege is. A linkek címe (URL) a link szövege mellé kerül zárójelben, Wordből és PDF-ből is. A nem törhető kötőjel megmarad (06-30-…), és az „Önéletrajz” címsor sem vész el. A magyar Word stílusai (Cím, Címsor 1, Felsorolás) címsorként, illetve felsorolásként jönnek át. Az oldalsávos PDF hasábjai nem csúsznak össze, és a külön kirajzolt szóközök is megmaradnak („március – jelenleg”). Az AI-formázás ellenőrzése tűrés nélküli lett: eddig a szavak 2%-a hiányozhatott, és átírásokat is átengedett, most soronként kell szó szerint egyeznie a forrással (a tördelés, a felsorolásjel és a címsorjel szabadon változhat). Képet (fényképet) nem olvas be, de feltöltés után a felület szól, ha a fájlban kép van.
+  Fájlok: `hired/cv_parser.py` (új függvény: `image_count`), `hired/agents/cv_formatter.py` (a `check_faithful` `max_missing` paramétere megszűnt), `hired/server.py` (a `/api/cv/parse` válaszában „note” a képekről; új végpont nincs), `web/app.js`, `tests/test_cv_lossless.py` (új, 13 teszt), `tests/fixtures/photo_cv/` (4 magyar Worddel készült teszt-önéletrajz és PDF-exportjuk, kitalált adatokkal).
+- **Mock módú fejlesztői indítás:** új `hired-mock` indítási beállítás (8002-es port, gyors mock ügynökök) a `.claude/launch.json`-ban.
+- **Demónapi diák:** a `beadas/3_demonap/HIRED_demonap.pptx` és a PDF-export szövege átfogalmazva.
+- **Tesztek:** 250 (az utolsó commitban 191).
+
+## 2026-11-30
+
+- **Rokon keresőszavak** (`3c9936b`): ha a keresőszót nem a felhasználó írta be (üres maradt, vagy az önéletrajzból töltődött ki), a fő keresőszó mellett legfeljebb két rokon keresőszóval is keres; a duplák kiesnek. A kézzel beírt keresőszóra pontosan arra keres, mint eddig.
+- **Pontosabb elérhetőség- és elírás-felismerés** (`3c9936b`): a pénzösszeg („+1 500 000 000 Ft”, HUF, EUR, %) nem telefonszám; a városrész („Kőbánya” → Budapest) és az elöl álló megye nem számít elírásnak.
+- **Tisztább levél törlések után** (`c8579d5`): ha a záró ellenőrzés sok kitalált állítást töröl, legfeljebb egy üres sor marad.
+- **Leadandó dokumentumok** (`421cf62`, `f261100`, `903a728`, `62b3365`, `c092e0b`, `816982c`): az audit használati része és a demónapi változáslista naprakész; a nyilvános repó miatt a csapattagok e-mail-címe kikerült; a PR-hivatkozás kitöltve (project-noemi/agents#844); PDF-export a projektmag szövegéből, az auditból, a demónapi README-ből, a diákból és a tervdokumentumból.
+
+## 2026-11-29
+
+- **Levél: kitalált részlet törlésekor az egész mondat megy ki** (`28127fb`), így nem marad csonka mondat a levélben. Az önéletrajzban marad az elemszintű törlés.
+- **Módjelző: melyik modell válaszolt ténylegesen** (`81b71c9`): ha a gateway csendben más modellel válaszol, mint amit kértünk, a felület narancssárgán kiírja; a súgóban minden válaszoló modell látszik darabszámmal.
+- **Település → megye** (`aeeca7c`, `43cd03e`): kereséskor a település a saját megyéjére állítja a megyét; elírt településnévnél a megye „Mindegy”, és településre sem szűr; modellhiba esetén a felhasználó választása marad.
+- **Kitalált elérhetőség elleni kódszintű őr** (`0fed395`, `196f908`): telefonszám, e-mail-cím és link csak akkor maradhat, ha az eredetiben is szerepel. A törlés csak a talált egyezést veszi ki, a mondat közbeni puszta domain nem számít elérhetőségnek, a nemzetközi telefonszám-alakot is felismeri.
+- **Biztonsági javítások egy AI-review után** (`0fed395`): a Playwright-ág robots.txt-kérése is átmegy az SSRF-ellenőrzésen; a `.env`-be írt értékekből a vezérlőkaraktereket kiszűri; a felület kiírja, hogy éles módban az anyag a modellszolgáltatóhoz kerül.
+- **Záró tényellenőrzés időkorláttal** (`0fc649b`): legfeljebb `HIRED_FINAL_CHECK_TIMEOUT` (120) mp; a futó ügynök dobozán élő időkijelzés, 45 mp után figyelmeztetés a lassú modellre.
+- **Településre szűrés a megyén át** (`083845b`): a helyi hirdetések előre kerülnek; a Profession.hu „nincs találat” válasza (404) üres lista, nem hiba.
+- **Keresőszó az önéletrajzból** (`59755a6`): feltöltéskor a keresőmezőbe a szakmához illő keresőszó kerül; új végpont: `POST /api/cv/keyword`.
+- **Tesztelői visszajelzések** (`4b4156c`): Megszakítás gomb (`POST /api/runs/{id}/cancel`), üres keresőszónál önéletrajz-alapú keresés, helyszínszűrés (távmunkás hirdetés jelölve marad), érthetőbb böngészési napló, külön fül a webes keresésnek és a LinkedIn-értesítőknek.
+- **Indító** (`104e55f`, `d2cbeb8`): a meglévő `.venv`-hez nem nyúl, a Microsoft Store-os Pythont kerüli; első indításkor asztali HIRED ikon (`asztali_ikon.bat` újrakészíti).
+- **Leadandók** (`401fb04`, `f7c57ef`, `bfc29f2`): a demónapi változáslista kitöltve, a belső emlékeztetők törölve, a demónapi diák végleges exportja.
+- Tesztek: 177 → 191.
+
+## 2026-11-28
+
+- **Univerzális API-kulcs** (`e076c88`): bármely OpenAI-kompatibilis szolgáltató kulcsa (OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral, egyetemi gateway); a szolgáltatót a kulcsból ismeri fel. API-kulcs gomb a felületen, újraindítás nélküli átváltással; `kulcs_beallitas.bat` élő próbával.
+- **Demóbiztosíték** (`e076c88`): ha egy éles hívás elbukik, a mock viszi tovább, látható jelzéssel. A teljes kódbázis átnézése utáni javítások (PDF/Word-beolvasás, rate limit, időtúllépések, párhuzamos futások).
+- **Saját postafiók (IMAP)** (`fab73fa`): LinkedIn-állásértesítők a saját postafiókból, csak olvasásra.
+- **Word-letöltés** (`fab73fa`) az igazított önéletrajzhoz és a levélhez.
+- **Mérhető kiértékelés és promptinjekció-teszt** (`fab73fa`): `python -m hired.evaluate`; a láthatatlan tartalmat (HTML-megjegyzés, nulla szélességű karakter) a feldolgozás előtt eldobja.
+- Tesztek: 92 → 177.
+
+## 2026-11-24
+
+- **Első verzió** (`14c4dd3`): hat ügynök (állásfelderítő, hirdetéselemző, illesztő, író, tényellenőr, HR-kritikus) és karmester, FastAPI-szerver élő eseményfolyammal, webes felület, böngészőügynök (Profession.hu, karrieroldalak), mock / OmniRoute / Claude mód, 92 teszt.
+- **Alkalmazásablak** (`0536aa9`): a felület címsor nélküli Edge/Chrome-ablakban nyílik, `hired.localhost` címen.
+- **Leadási mappák** (`2813460`): a `beadas/` mappa leadásonként, a README új Biztonság szakasza.

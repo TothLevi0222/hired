@@ -17,3 +17,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# A dokumentáló munkamenet helyi állapota (munkamenet-azonosítók)
+.claude/dokumentalo/allapot.md
