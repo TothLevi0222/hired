@@ -2,11 +2,28 @@
 
 Mi változott és mikor, a legújabb felül. A „Folyamatban” rész a még nem commitolt munkát mutatja, a dátumos részek a git-előzményekből készülnek (zárójelben a commit).
 
-_Utolsó frissítés: 2026-11-30 22:49_
+_Utolsó frissítés: 2026-12-01 11:05_
 
 ## Folyamatban (még nincs commitolva)
 
 Jelenleg nincs.
+
+## 2026-12-01
+
+A `nyelvi-ellenor` ágon (`2c74612`), még nincs a `main` ágban:
+
+- **Új, sötét felület („sötét munkaasztal”)**: éjkék alap, korall kiemelés; az önéletrajz és a levél előnézete világos „papíron” jelenik meg. A fejléc helyett bal oldalsáv: a lépések (Önéletrajz, Álláshirdetés, Ügynökök, Kész anyag) állapottal (kész / most ez jön / zárolva), alatta az eszközök (Interjúk, Postafiók, API-kulcs) és a módjelző. Ragadós felső sáv a kiválasztott hirdetés címével, a kör állapotával és a Megszakítás gombbal. Az Ügynökök kártya idővonal lett (a körök vonallal összekötve, a hurok kerettel), alatta pontszám-kör a HR-kritikus utolsó pontszámával és a céllal. A saját projektek és a saját motivációs levél összecsukható „Kiegészítők” részbe került. Telefonon az oldalsáv felülre kerül.
+  Fájlok: `web/index.html`, `web/style.css`, `web/app.js`, `README.md`. Új végpont, környezeti változó és teszt nincs.
+- **Új logó a sötét felülethez**: éjkék csempe, papírszínű lap, korall pipa. Új ikon a böngészőfülön (SVG, kis méretre egyszerűsítve, PNG tartalékkal), a logó az oldalsávon a „HIRED” felirat mellett, és új asztali ikon (`hired.ico`, 16–256 px). Egy már meglévő asztali parancsikonon a Windows ikon-gyorsítótára miatt lehet, hogy csak az `asztali_ikon.bat` újrafuttatása után látszik.
+  Fájlok: új `web/assets/hired_logo.svg` és `web/assets/favicon.svg`; újragenerálva `web/assets/hired_logo.png`, `favicon.png`, `hired.ico`; módosult `web/index.html`, `web/style.css`.
+- **Interjúfigyelő: hozzájárulás az adatkezeléshez**: a saját postafiókot az interjúfigyelő csak kifejezett megerősítés után olvassa. Az Interjúk ablakban az első lépés egy tájékoztató: mit olvas, mi marad a gépen, mi kerül ki és kihez (a modellszolgáltató neve és címe; mock módban semmi), mit tárol és hol, és hogyan lehet visszavonni. Jelölőnégyzettel és a „Megerősítés” gombbal kell elfogadni, utána azonnal indul egy átnézés. Megerősítés nélkül sem a háttérfigyelő, sem a kézi átnézés nem olvas (a szerver 409-cel válaszol).
+  - A hozzájárulás egy postafiókra és egy modellszolgáltatóra szól. Ha bármelyik változik, vagy a tájékoztató új változata jelenik meg, újra meg kell erősíteni.
+  - Ha még nincs beállítva postafiók, előbb a megerősítés jön: ez 30 percig függőben marad (csak a memóriában), és arra a postafiókra érvényes, amelyet közvetlenül utána beállítanak.
+  - Visszavonáskor a figyelés azonnal leáll, egy már elindult átnézés sem olvas tovább, és kérésre a tárolt interjúk is törlődnek.
+  - A demó-postafiókhoz nem kell hozzájárulás.
+  - Új végpont: `POST /api/interviews/consent` (`grant`, `delete_data`), csak a HIRED saját felületéről (Origin-ellenőrzés); a `GET /api/interviews` válasza új `consent` mezőt kapott. A hozzájárulás helyben tárolódik (`data/local/interjufigyelo_hozzajarulas.json`, a `.gitignore` kizárja). Új környezeti változó nincs.
+  Fájlok: `hired/interviews.py`, `hired/config.py`, `hired/server.py`, `web/` (az interjúablak és a postafiók-ablak szövege), `README.md`, `tests/test_interviews.py` (4 új teszt).
+- Tesztek: 275 → 279.
 
 ## 2026-11-30
 
