@@ -412,14 +412,14 @@ input[type="text"]:focus, input[type="url"]:focus, input[type="password"]:focus,
   position: relative; width: 96px; height: 96px; flex: none;
   display: grid; place-items: center; align-content: center;
 }
-.ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
-.ring circle { fill: none; stroke-width: 11; }
-.ring .ring-track { stroke: var(--fill); }
-.ring .ring-fill {
+.ring svg, .gauge svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring circle, .gauge circle { fill: none; stroke-width: 11; }
+.ring .ring-track, .gauge .ring-track { stroke: var(--fill); }
+.ring .ring-fill, .gauge .ring-fill {
   stroke: var(--ring); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: calc(100 - var(--value));
   transition: stroke-dashoffset 700ms var(--ease), stroke 300ms var(--ease);
 }
-.ring.pending .ring-fill { opacity: 0; }
+.ring.pending .ring-fill, .round.pending .gauge .ring-fill { opacity: 0; }
 .ring::after {
   content: ""; position: absolute; inset: 0; transform: rotate(calc(var(--target) * 3.6deg));
   background: linear-gradient(var(--label), var(--label)) center 1px / 2px 14px no-repeat; opacity: 0.55;
@@ -504,15 +504,15 @@ input[type="text"]:focus, input[type="url"]:focus, input[type="password"]:focus,
 .round.mid { --color: var(--orange); }
 .round.high { --color: var(--green); }
 .round .head { display: flex; align-items: center; gap: 14px; }
+/* Körönkénti pontszám: ugyanaz az Activity-gyűrű, mint a #run-ring, kisebben. */
 .gauge {
-  --value: 0;
-  flex: 0 0 60px; height: 60px; border-radius: 50%; display: grid; place-items: center;
-  background: conic-gradient(var(--color) calc(var(--value) * 1%), var(--fill) 0);
+  --value: 0; --ring: var(--color);
+  position: relative; flex: 0 0 60px; height: 60px; display: grid; place-items: center;
 }
 .gauge span {
-  width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--surface); color: var(--label); font-size: 20px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
+  position: relative; color: var(--label); font-size: 20px; line-height: 1; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
 }
+.round.pending .gauge span { color: var(--label-3); }
 .round .title { font-weight: 600; }
 .round .summary { margin: 2px 0 0; font-size: 13px; color: var(--label-2); }
 .criterion { margin-top: 12px; font-size: 13px; }

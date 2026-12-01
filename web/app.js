@@ -459,7 +459,9 @@ function roundCard(round) {
   card.id = `round-${round}`;
   const head = el("div", "head");
   const gauge = el("div", "gauge");
-  gauge.append(el("span", "", "…"));
+  // Ugyanaz az SVG Activity-gyűrű, mint a #run-ring (állandó jelölés, nincs benne külső adat).
+  gauge.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="ring-track" cx="50" cy="50" r="42"></circle>'
+    + '<circle class="ring-fill" cx="50" cy="50" r="42" pathLength="100"></circle></svg><span>…</span>';
   const heading = el("div");
   heading.append(el("div", "title", roundTitle(round)), el("p", "summary", "Folyamatban…"));
   head.append(gauge, heading);
@@ -539,7 +541,7 @@ function showReview(event) {
   const gauge = card.querySelector(".gauge");
   gauge.style.setProperty("--value", String(event.overall * 10));
   gauge.title = `${event.overall} / 10`;
-  gauge.firstChild.textContent = String(event.overall);
+  gauge.querySelector("span").textContent = String(event.overall);
   card.querySelector(".summary").textContent = event.review.summary;
 
   const block = stage(event.round, "critic");
