@@ -63,7 +63,7 @@ Az éles módhoz másold le a `.env.example` fájlt `.env` néven, és írd bele
 
 ## Saját vagy tanári API-kulcs
 
-**A legegyszerűbb, bárkinek:** a felület jobb felső sarkában az **API-kulcs** gomb. Ide bárki bemásolhatja a saját kulcsát (OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral vagy egy egyetemi gateway kulcsát). A HIRED kipróbálja, és újraindítás nélkül átvált rá. A „Megjegyzés ezen a gépen” bejelölésével a következő indításkor is ez marad (a `.env`-be kerül). A kulcs csak az adott gépen marad, és a felületre sosem kerül vissza. Ugyanitt a **Mock mód** gombbal kulcs nélkül is folytatható a bemutató.
+**A legegyszerűbb, bárkinek:** a felület bal oldalsávján az **API-kulcs** gomb. Ide bárki bemásolhatja a saját kulcsát (OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral vagy egy egyetemi gateway kulcsát). A HIRED kipróbálja, és újraindítás nélkül átvált rá. A „Megjegyzés ezen a gépen” bejelölésével a következő indításkor is ez marad (a `.env`-be kerül). A kulcs csak az adott gépen marad, és a felületre sosem kerül vissza. Ugyanitt a **Mock mód** gombbal kulcs nélkül is folytatható a bemutató.
 
 ### Parancssorból (a tanári kulcshoz ajánlott, mert teljes próbafutást is végez)
 
@@ -107,8 +107,9 @@ A láthatatlan tartalmat (HTML-megjegyzés, nulla szélességű karakterek) a HI
 
 ## Interjúfigyelő: állásinterjúk a naptárba
 
-Ha be van állítva a saját postafiók, a HIRED – amíg fut – **15 percenként** átnézi az utolsó két hét leveleit (bármelyik feladótól, **csak olvasásra**), és a felismert állásinterjúkat naptárba teszi. A fejléc **Interjúk** gombja mutatja a listát; az **Átnézés most** gomb kézzel is elindítja, a demó-postafiókon (`data/demo/interview_inbox/`) kulcs nélkül is kipróbálható.
+Ha be van állítva a saját postafiók, a HIRED – amíg fut – **15 percenként** átnézi az utolsó két hét leveleit (bármelyik feladótól, **csak olvasásra**), és a felismert állásinterjúkat naptárba teszi. Az oldalsáv **Interjúk** gombja mutatja a listát; az **Átnézés most** gomb kézzel is elindítja, a demó-postafiókon (`data/demo/interview_inbox/`) kulcs nélkül is kipróbálható.
 
+- **Első lépés: az adatkezelés megerősítése.** A saját postafiókot az interjúfigyelő csak akkor olvassa (se a háttérben, se gombnyomásra), ha az Interjúk ablakban elolvastad és megerősítetted a tájékoztatót: mit olvas, mi marad a gépen, mi kerül ki és kihez (a beállított modellszolgáltató neve és címe; mock módban semmi), mit tárol és hol. A hozzájárulás egy postafiókra és egy modellszolgáltatóra szól (`data/local/interjufigyelo_hozzajarulas.json`): ha bármelyik változik, újra meg kell erősíteni. Bármikor visszavonható; a figyelés azonnal leáll, és kérésre minden tárolt interjúadat törlődik. A kitalált levelekből álló demó-postafiókhoz nem kell.
 - **Előszűrés helyben:** a modell csak azokat a leveleket látja, amelyekben interjúról lehet szó (interjú, interview, elbeszélgetés…); az állásértesítők és a postafiók többi levele nem jut el hozzá. Egy levelet csak egyszer néz meg.
 - **Tényvédelem:** ha a levélhez naptármeghívó (.ics) tartozik, abból jön az időpont. Különben a modellnek szó szerint idéznie kell a mondatot, amelyben az időpont áll, és a kód ellenőrzi, hogy az idézet a levélben van, és a dátum (a „jövő kedden” típusú napneveket is beleértve) meg az óra abból jön. Ha nem, az interjú **ellenőrizendő** marad, és csak jóváhagyás után kerül a naptárba.
 - **Átütemezés, lemondás, időpontválasztás:** az új időpont a régi esemény helyére kerül, a lemondott interjú „LEMONDVA” lesz, ha pedig időpontot kell választani, az a listában jelenik meg, a naptárban nem.
@@ -146,7 +147,7 @@ hired/
   server.py          FastAPI: REST + élő eseményfolyam (SSE), méretkorlátok, Host-ellenőrzés
 web/                 a felület (sima HTML/CSS/JS, build nélkül)
 data/demo/           tíz kitalált önéletrajz (informatika, egészségügy, mérnöki, szakmunka, kereskedelem, pénzügy, oktatás), demó-postafiók, demó interjú-postafiók, elmentett hirdetések
-tests/               275 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
+tests/               279 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
 beadas/              a kurzus leadandó anyagai, leadásonként egy mappában
 docs/                VALTOZASNAPLO.md – mi változott és mikor, a legújabb felül
 ```

@@ -45,10 +45,40 @@ demo_interviews = interviews.InterviewStore(None)
 DEMO_INTERVIEW_INBOX = config.DATA_DIR / "interview_inbox"
 
 
-def _mailbox_fetch():
-    """A saját postafiók friss leveleinek olvasója (None, ha nincs beállítva)."""
+interview_consent = interviews.Consent(config.INTERVIEW_CONSENT)
+
+
+def _recipient() -> str:
+    """Kihez kerülnek az interjúra utaló levelek: a modellszolgáltató (vagy senki, mock módban)."""
+    if llm.mode == "mock":
+        return "mock"
+    if llm.mode == "claude":
+        return "Anthropic (Claude API)"
+    base = getattr(llm, "base_url", "") or ""
+    host = urlparse(base).hostname or ""
+    label = getattr(llm, "label", "") or llm.mode
+    if llm.mode == "omniroute":
+        return f"OmniRoute-gateway ({host or 'helyi'}) és az abban beállított szolgáltatók"
+    return f"{label} ({host})" if host else label
+
+
+def _consented() -> bool:
     box = mailbox
-    return None if box is None else (lambda: box.fetch_recent(config.INTERVIEW_DAYS))
+    return box is not None and interview_consent.granted_for(box.address, _recipient())
+
+
+def _mailbox_fetch():
+    """A saját postafiók friss leveleinek olvasója. None, ha nincs beállítva postafiók, vagy ha
+    a felhasználó (erre a postafiókra és erre a modellszolgáltatóra) nem erősítette meg az adatkezelést."""
+    box = mailbox
+    if box is None or not _consented():
+        return None
+
+    def fetch():
+        # Az átnézés a tároló zárja alatt fut: ha közben visszavonták a hozzájárulást, nem olvasunk.
+        return box.fetch_recent(config.INTERVIEW_DAYS) if box is mailbox and _consented() else []
+
+    return fetch
 
 
 def _spawn(coroutine) -> None:
@@ -273,6 +303,9 @@ async def set_mailbox(settings: MailboxSettings, request: Request) -> dict:
     except MailboxError as exc:
         return {"ok": False, "message": str(exc)}
     mailbox = candidate
+    # Ha az interjúfigyelő adatkezelését közvetlenül előtte megerősítette, az erre a postafiókra szól.
+    if interview_consent.bind_pending(candidate.address, _recipient()):
+        _kick_interview_scan()
     saved = False
     if settings.remember:
         keycheck.write_env(
@@ -303,6 +336,40 @@ def _interview_store(source: str) -> interviews.InterviewStore:
     raise HTTPException(status_code=422, detail="Ismeretlen forrás.")
 
 
+def _kick_interview_scan() -> None:
+    """A megerősítés után azonnal egy átnézés (nem kell megvárni a következő időközt)."""
+    fetch = _mailbox_fetch()
+    if fetch is None:
+        return
+
+    async def run():
+        try:
+            await interviews.scan(interview_store, fetch, llm)
+        except MailboxError:
+            pass  # az ok a tároló last_error mezőjében van
+
+    _spawn(run())
+
+
+def _consent_info(source: str) -> dict:
+    """Az adatkezelési tájékoztató adatai a felületnek (a demó kitalált levelekkel fut: nem kell hozzá)."""
+    recipient = _recipient()
+    record = interview_consent.record
+    return {
+        "required": source == "mailbox",
+        "granted": source != "mailbox" or _consented(),
+        # Volt korábban hozzájárulás, de már nem érvényes (más postafiók vagy más modellszolgáltató).
+        "outdated": bool(record) and source == "mailbox" and not _consented(),
+        "granted_at": record.get("granted_at", "") if _consented() else "",
+        "pending": mailbox is None and interview_consent.has_pending(recipient),
+        "address": mailbox.address if mailbox else "",
+        "recipient": "" if recipient == "mock" else recipient,
+        "days": config.INTERVIEW_DAYS,
+        "max_chars": 6000,
+        "stored_items": len(interview_store.items),
+    }
+
+
 def _interview_state(source: str) -> dict:
     store = _interview_store(source)
     return {
@@ -312,7 +379,32 @@ def _interview_state(source: str) -> dict:
         "mailbox": mailbox.address if mailbox else "",
         "poll_minutes": config.INTERVIEW_POLL_MINUTES if source == "mailbox" else 0,
         "feed_path": f"/api/interviews.ics?source={source}",
+        "consent": _consent_info(source),
     }
+
+
+class ConsentRequest(BaseModel):
+    grant: bool
+    delete_data: bool = False  # visszavonáskor a tárolt interjúk és az átnézett levelek listája is törlődjön
+
+
+@app.post("/api/interviews/consent")
+async def interview_consent_update(body: ConsentRequest, request: Request) -> dict:
+    """Az adatkezelés megerősítése (ettől kezdve olvassa az interjúfigyelő a saját postafiókot)
+    vagy visszavonása (a figyelés azonnal leáll; kérésre a tárolt adatok is törlődnek)."""
+    _own_page_only(request)
+    if body.grant:
+        if mailbox is None:
+            interview_consent.grant_pending(_recipient())  # a következő lépésben beállított postafiókra szól
+        else:
+            interview_consent.grant(mailbox.address, _recipient())
+            _kick_interview_scan()
+    else:
+        async with interview_store.lock:  # egy éppen futó átnézés előbb befejeződik
+            interview_consent.revoke()
+            if body.delete_data:
+                interview_store.clear()
+    return _interview_state("mailbox")
 
 
 @app.get("/api/interviews")
@@ -328,9 +420,11 @@ async def scan_interviews(body: InterviewSource, request: Request) -> dict:
     if body.source == "demo":
         fetch = interviews_demo_inbox().fetch_recent
     else:
+        if mailbox is None:
+            raise HTTPException(status_code=422, detail="Előbb állítsd be a saját postafiókot.")
         fetch = _mailbox_fetch()
         if fetch is None:
-            raise HTTPException(status_code=422, detail="Előbb állítsd be a saját postafiókot.")
+            raise HTTPException(status_code=409, detail="Előbb erősítsd meg az adatkezelést (Interjúk ablak).")
     try:
         summary = await interviews.scan(store, fetch, llm)
     except MailboxError as exc:

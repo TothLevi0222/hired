@@ -68,6 +68,8 @@ INTERVIEW_POLL_MINUTES = float(os.getenv("HIRED_INTERVIEW_POLL_MINUTES", "15"))
 INTERVIEW_DAYS = int(os.getenv("HIRED_INTERVIEW_DAYS", "14"))
 # A felismert interjúk helye ezen a gépen (személyes adat: nincs verziókezelve).
 INTERVIEW_STORE = ROOT / "data" / "local" / "interjuk.json"
+# Az adatkezelési hozzájárulás (melyik postafiókra és melyik modellszolgáltatóra, mikor).
+INTERVIEW_CONSENT = ROOT / "data" / "local" / "interjufigyelo_hozzajarulas.json"
 
 # A HIRED csak ezeken a host-neveken válaszol (DNS-rebinding ellen). Vesszővel elválasztva.
 ALLOWED_HOSTS = [

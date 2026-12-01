@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="HIRED">
+  <!-- Csempe: a felület éjkék kártyaszíne, vékony kerettel -->
+  <rect width="1024" height="1024" rx="224" fill="#121829"/>
+  <rect x="10" y="10" width="1004" height="1004" rx="214" fill="none" stroke="#263048" stroke-width="20"/>
+  <!-- Önéletrajz-lap (papír) -->
+  <path d="M284 176h312l120 120v524a28 28 0 0 1-28 28H284a28 28 0 0 1-28-28V204a28 28 0 0 1 28-28z" fill="#F7F8FB"/>
+  <path d="M596 176v92a28 28 0 0 0 28 28h92z" fill="#C5CBD8"/>
+  <circle cx="374" cy="292" r="58" fill="#3A4560"/>
+  <rect x="460" y="252" width="104" height="34" rx="17" fill="#1D2433"/>
+  <rect x="460" y="304" width="56" height="26" rx="13" fill="#C5CBD8"/>
+  <rect x="316" y="448" width="340" height="30" rx="15" fill="#C5CBD8"/>
+  <rect x="316" y="524" width="280" height="30" rx="15" fill="#C5CBD8"/>
+  <rect x="316" y="600" width="250" height="30" rx="15" fill="#C5CBD8"/>
+  <rect x="316" y="676" width="190" height="30" rx="15" fill="#C5CBD8"/>
+  <!-- Korall pipa: a kész, ellenőrzött anyag -->
+  <circle cx="724" cy="752" r="200" fill="#121829"/>
+  <circle cx="724" cy="752" r="164" fill="#FF7A59"/>
+  <path d="M640 756l64 64 112-128" fill="none" stroke="#121829" stroke-width="54" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

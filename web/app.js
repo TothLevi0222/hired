@@ -165,6 +165,53 @@ function reveal(node, block = "start") {
   if ($("follow").checked) node.scrollIntoView({ behavior: "smooth", block });
 }
 
+// --- oldalsáv és fejléc -----------------------------------------------------
+
+// Az oldalsáv lépései mutatják, hol tart a jelentkezés: kész, most ez jön, vagy még zárolva.
+function updateNav() {
+  const hasCv = Boolean($("cv-text").value.trim());
+  const hasPosting = Boolean($("posting-text").value.trim());
+  const applying = state.running && state.runKind === "apply";
+  const searching = state.running && state.runKind === "search";
+  const set = (id, status, meta, number) => {
+    const link = $(id);
+    link.dataset.state = status;
+    link.querySelector(".nav-icon").textContent = status === "done" ? "✓" : number;
+    link.querySelector(".nav-meta").textContent = meta;
+    if (status === "locked") link.setAttribute("aria-disabled", "true");
+    else link.removeAttribute("aria-disabled");
+  };
+  set("nav-cv", hasCv ? "done" : "active", hasCv ? "kész" : "hiányzik", "1");
+  set("nav-posting", hasPosting ? "done" : hasCv ? "active" : "todo",
+    searching ? "keresés…" : hasPosting ? "kész" : "hiányzik", "2");
+  set("nav-agents", applying ? "active" : state.result ? "done" : hasCv && hasPosting ? "active" : "todo",
+    applying ? ($("round-label").textContent || "fut") : state.result ? "kész" : "", "3");
+  set("nav-result", state.result ? "done" : "locked", state.result ? "megnyitás" : "a futás után", "4");
+}
+
+function setHeadline(title, sub) {
+  if (!title) return;
+  $("headline").textContent = title;
+  $("headline-sub").textContent = sub || "";
+}
+
+// Az ügynökpanel pontszámköre: a HR-kritikus utolsó pontszáma, a célpontszám jelével.
+function showRunScore(score, target) {
+  const ring = $("run-ring");
+  ring.classList.remove("pending", "low", "mid", "high");
+  if (score === null) {
+    ring.classList.add("pending");
+    ring.style.setProperty("--value", "0");
+    $("run-ring-value").textContent = "–";
+    $("run-rounds").textContent = "";
+    return;
+  }
+  ring.classList.add(score >= target ? "high" : score >= 6 ? "mid" : "low");
+  ring.style.setProperty("--value", String(score * 10));
+  $("run-ring-value").textContent = String(score);
+  $("run-rounds").textContent = `körök: ${state.scores.join(" → ")}`;
+}
+
 // --- lebegő állapotsáv ----------------------------------------------------
 
 function ticker(text, mode) {
@@ -184,7 +231,7 @@ function drawPipeline() {
   const pipeline = $("pipeline");
   pipeline.replaceChildren();
   const loop = el("div", "loop-group");
-  loop.append(el("span", "loop-tag", "HUROK"));
+  loop.append(el("span", "loop-tag", "Hurok · író, tényellenőr, HR-kritikus"));
   const after = [];
   AGENTS.forEach((agent, index) => {
     const box = el("div", "agent");
@@ -216,6 +263,7 @@ function setAgent(id, status, detail, timeText) {
   if (status) box.classList.add(status);
   box.querySelector(".num").textContent = status === "done" ? "✓" : box.dataset.number;
   box.querySelector(".detail").textContent = detail || "";
+  box.querySelector(".detail").title = detail || "";
   const time = box.querySelector(".time");
   if (status === "running") {
     state.started[id] = performance.now();
@@ -247,6 +295,7 @@ function resetRunView({ keepRecommendations }) {
   drawPipeline();
   $("run-error").textContent = "";
   $("round-label").textContent = "";
+  $("round-label").classList.remove("done");
   if (!keepRecommendations) $("recommendations").replaceChildren();
   for (const id of ["match-card", "rounds-card", "result-card"]) $(id).hidden = true;
   $("rounds").replaceChildren();
@@ -255,6 +304,8 @@ function resetRunView({ keepRecommendations }) {
   state.scores = [];
   state.started = {};
   state.runStarted = performance.now();
+  showRunScore(null);
+  updateNav();
 }
 
 // --- állásfelderítés ------------------------------------------------------
@@ -302,6 +353,7 @@ async function selectJob(job, card) {
   card.classList.add("selected");
   state.selectedJob = job;
   $("form-error").textContent = "";
+  setHeadline(job.title, [job.company, job.location].filter(Boolean).join(" · "));
   if (job.source === "web") {
     // A böngészőügynök megnyitja a hirdetés oldalát, és kiolvassa a szövegét.
     const posting = $("posting-text");
@@ -318,6 +370,7 @@ async function selectJob(job, card) {
     } finally {
       card.classList.remove("loading");
       posting.placeholder = "A hirdetés teljes szövege.";
+      updateNav();
     }
     return;
   }
@@ -328,6 +381,7 @@ async function selectJob(job, card) {
     $("posting-text").value = "";
     $("form-error").textContent = "Ehhez a hirdetéshez nincs elmentett szöveg – nyisd meg a LinkedInen, és másold be.";
   }
+  updateNav();
 }
 
 // A böngészési napló: oldalanként mit nézett meg az ügynök, és mennyi hirdetést talált.
@@ -362,6 +416,7 @@ function showBrowserStep(event) {
 function showAnalysis({ analysis }) {
   const card = $("match-card");
   card.hidden = false;
+  setHeadline(analysis.title, analysis.company);
   $("analysis-meta").textContent =
     `${analysis.title}${analysis.company ? " – " + analysis.company : ""} · szint: ${analysis.level} · ` +
     `nyelv: ${analysis.language} · kulcsszavak: ${analysis.keywords.join(", ") || "–"}`;
@@ -505,6 +560,7 @@ function showReview(event) {
     block.append(el("div", "hint", "Javaslatok az írónak a következő körre:"), list);
   }
   $("ticker-scores").textContent = state.scores.join(" → ");
+  showRunScore(event.overall, event.target);
 }
 
 // --- kész anyag -----------------------------------------------------------
@@ -574,6 +630,7 @@ function showResult(event) {
   $("round-label").textContent = event.reached_target
     ? `Kész: ${event.scores.join(" → ")} (elérte a ${event.target}-at)${kept}`
     : `Kész: ${event.scores.join(" → ")} (a ${event.target} pontot nem érte el a megengedett körökben)${kept}`;
+  $("round-label").classList.add("done");
   reveal(card);
 }
 
@@ -719,6 +776,7 @@ function listen(runId, buttons) {
     state.runId = null;
     showRunning(null);
     $("search-running-text").textContent = "Keresés folyamatban…";
+    updateNav();
     showFallbacks();
   };
   const stream = new EventSource(`/api/runs/${runId}/events`);
@@ -729,6 +787,7 @@ function listen(runId, buttons) {
     if (event.type === "run_done") finish();
     if (event.type === "error") finish(event.message);
     if (event.type === "cancelled") finish(event.message, true);
+    updateNav();
   };
   stream.onerror = () => {
     $("run-error").textContent = "Megszakadt a kapcsolat a szerverrel.";
@@ -856,6 +915,7 @@ function setupMailboxDialog(configured) {
     dialog.showModal();
     $("mailbox-address").focus();
   });
+  $("mailbox-nav").addEventListener("click", () => $("mailbox-open").click());
   select.addEventListener("change", () => {
     if (select.value === "mailbox" && !configured) $("mailbox-open").click();
   });
@@ -1085,12 +1145,46 @@ function setupInterviews() {
     return node;
   };
 
+  // Az adatkezelés megerősítése az első lépés: amíg nincs meg, a saját postafiókot semmi nem olvassa,
+  // és a felületen csak a tájékoztató látszik (átnézés és postafiók-beállítás nélkül).
+  let consent = { granted: true, stored_items: 0 };
+  const renderConsent = (data) => {
+    consent = data.consent;
+    const mine = source() === "mailbox";
+    const needed = mine && !consent.granted;
+    $("interviews-consent").hidden = !needed;
+    $("interviews-scan").hidden = needed;
+    $("interviews-mailbox").hidden = !mine || needed;
+    $("consent-outdated").hidden = !consent.outdated;
+    $("consent-address").textContent = consent.address || "a következő lépésben megadott";
+    $("consent-days").textContent = consent.days;
+    const recipient = $("consent-recipient");
+    recipient.replaceChildren(el("b", "", "Mi kerül ki a gépről: "));
+    recipient.append(consent.recipient
+      ? `az interjúra utaló levelek feladója, tárgya és szövegének első ${consent.max_chars} karaktere a beállított `
+        + `modellszolgáltatóhoz: ${consent.recipient}, kizárólag az interjú adatainak kiolvasásához.`
+      : "semmi. A HIRED most szabályalapú (mock) módban fut, a levelek nem hagyják el a gépet. Ha később "
+        + "modellszolgáltatót állítasz be, újra meg kell erősítened.");
+    $("consent-grant").textContent = consent.address ? "Megerősítés és a figyelés indítása" : "Megerősítés, tovább a postafiókhoz…";
+    $("consent-grant").disabled = !$("consent-check").checked;
+    if (consent.pending) {
+      $("consent-check").checked = true;
+      $("consent-grant").disabled = false;
+    }
+    $("interviews-consent-ok").hidden = !(mine && consent.granted);
+    if (mine && consent.granted) {
+      const where = consent.recipient ? ` → ${consent.recipient}` : " (mock mód: a levelek nem hagyják el a gépet)";
+      $("consent-ok-text").textContent =
+        `Adatkezelés megerősítve: ${consent.granted_at.replace("T", " ")} · ${consent.address}${where}.`;
+    }
+  };
+
   const render = (data) => {
     const feed = `${location.origin}${data.feed_path}`;
     $("interviews-feed").value = feed;
     $("interviews-download").href = data.feed_path;
     $("interviews-poll").textContent = data.poll_minutes ? `${data.poll_minutes} percenként` : "gombnyomásra";
-    $("interviews-mailbox").hidden = source() !== "mailbox";
+    renderConsent(data);
     const parts = [];
     if (source() === "mailbox") parts.push(data.mailbox ? `Postafiók: ${data.mailbox}.` : "Nincs beállítva saját postafiók.");
     if (data.last_scan) parts.push(`Utolsó átnézés: ${data.last_scan.replace("T", " ")}.`);
@@ -1171,6 +1265,42 @@ function setupInterviews() {
     load();
   });
   $("interviews-source").addEventListener("change", load);
+  $("consent-check").addEventListener("change", () => {
+    $("consent-grant").disabled = !$("consent-check").checked;
+  });
+  $("consent-grant").addEventListener("click", async () => {
+    if (!$("consent-check").checked) return;
+    $("interviews-error").textContent = "";
+    try {
+      const data = await api("/api/interviews/consent", { grant: true });
+      render(data);
+      if (!data.mailbox) {
+        // Megerősítés után jön a postafiók megadása; a hozzájárulás arra a postafiókra szól.
+        dialog.close();
+        $("mailbox-open").click();
+      } else {
+        $("interviews-status").textContent += " Az első átnézés elindult.";
+        setTimeout(load, 4000);
+      }
+    } catch (error) {
+      $("interviews-error").textContent = error.message;
+    }
+  });
+  $("consent-revoke").addEventListener("click", async () => {
+    if (!confirm("Visszavonod a hozzájárulást? Az interjúfigyelő azonnal abbahagyja a postafiók olvasását.")) return;
+    const deleteData = consent.stored_items > 0 && confirm(
+      `Töröljem a tárolt interjúadatokat is (${consent.stored_items} interjú és az átnézett levelek listája)? `
+      + "A Mégse gombbal megmaradnak ezen a gépen.");
+    try {
+      $("consent-check").checked = false;
+      render(await api("/api/interviews/consent", { grant: false, delete_data: deleteData }));
+      $("interviews-status").textContent = deleteData
+        ? "Hozzájárulás visszavonva, a tárolt adatok törölve."
+        : "Hozzájárulás visszavonva. A figyelés leállt.";
+    } catch (error) {
+      $("interviews-error").textContent = error.message;
+    }
+  });
   $("interviews-mailbox").addEventListener("click", () => {
     dialog.close();
     $("mailbox-open").click();
@@ -1229,6 +1359,9 @@ async function init() {
   $("max-rounds").textContent = config.max_rounds;
   state.maxRounds = config.max_rounds;
   $("target").textContent = config.target_score;
+  $("run-target").textContent = config.target_score;
+  $("run-ring").style.setProperty("--target", String(config.target_score * 10));
+  showRunScore(null);
 
   // Demó önéletrajzok szakmák szerint csoportosítva; a választás a javasolt keresőszót is kitölti.
   const demoSelect = $("demo-cvs");
@@ -1267,6 +1400,7 @@ async function init() {
     state.keywordRequest += 1;  // egy folyamatban lévő javaslat ne írja felül
     $("keyword-note").textContent = "";
     demoSelect.classList.add("selected");
+    updateNav();
   });
   const clearDemo = () => { demoSelect.value = ""; demoSelect.classList.remove("selected"); };
 
@@ -1277,6 +1411,7 @@ async function init() {
     clearDemo();
     forgetJob();
     suggestKeyword();
+    updateNav();
     reveal($("cv-text"), "center");
   });
 
@@ -1329,6 +1464,7 @@ async function init() {
       clearDemo();
       forgetJob();
       suggestKeyword();
+      updateNav();
     } catch (error) {
       $("cv-note").textContent = "";
       $("form-error").textContent = error.message;
@@ -1350,7 +1486,11 @@ async function init() {
     showRunning(null);
     buttons.forEach((button) => { button.disabled = false; });
     $("form-error").textContent = error.message;
+    updateNav();
   };
+  // Gépelés (önéletrajz, hirdetés) közben is frissül az oldalsáv.
+  document.addEventListener("input", updateNav);
+  updateNav();
 
   // Állásfelderítés: az értesítő e-mailekből, vagy a böngészőügynökkel egy weboldalról.
   async function discover(path, body, web) {

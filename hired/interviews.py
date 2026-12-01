@@ -98,6 +98,79 @@ class InterviewStore:
         return sorted(shown, key=lambda item: (item.get("start") or "9999", item["found_at"]))
 
 
+    def clear(self) -> None:
+        """Minden tárolt interjúadat és az átnézett levelek listájának törlése (a fájllal együtt)."""
+        self.items, self.seen, self.last_scan, self.last_error = [], [], "", ""
+        if self.path is not None:
+            self.path.unlink(missing_ok=True)
+
+
+# --- hozzájárulás az adatkezeléshez -------------------------------------------------------------
+# A saját postafiókot az interjúfigyelő csak kifejezett megerősítés után olvassa. A hozzájárulás
+# egy postafiókra ÉS egy címzettre (modellszolgáltatóra) szól: ha bármelyik változik, vagy az
+# adatkezelési tájékoztató új változata jelenik meg, újra meg kell erősíteni.
+
+CONSENT_VERSION = 1
+
+
+class Consent:
+    def __init__(self, path: Path | None) -> None:
+        self.path = path
+        self.record: dict = {}
+        if path and path.is_file():
+            try:
+                self.record = dict(json.loads(path.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                self.record = {}  # sérült fájl: nincs hozzájárulás
+
+    def granted_for(self, address: str, recipient: str) -> bool:
+        record = self.record
+        return (
+            bool(address)
+            and record.get("version") == CONSENT_VERSION
+            and str(record.get("address", "")).lower() == address.strip().lower()
+            and record.get("recipient") == recipient
+        )
+
+    def grant(self, address: str, recipient: str) -> None:
+        self.record = {
+            "version": CONSENT_VERSION,
+            "address": address.strip(),
+            "recipient": recipient,
+            "granted_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        if self.path is not None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(self.record, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    def revoke(self) -> None:
+        self.record = {}
+        self.pending = None
+        if self.path is not None:
+            self.path.unlink(missing_ok=True)
+
+    # Ha a felhasználó még a postafiók megadása előtt erősít meg (ez az első lépés), a hozzájárulás
+    # „függőben” marad: csak a memóriában, rövid ideig, és csak arra a postafiókra lesz érvényes,
+    # amelyet közvetlenül utána beállít. Addig semmit nem olvasunk.
+    pending: tuple[str, datetime] | None = None
+    PENDING_MINUTES = 30
+
+    def grant_pending(self, recipient: str) -> None:
+        self.pending = (recipient, datetime.now() + timedelta(minutes=self.PENDING_MINUTES))
+
+    def has_pending(self, recipient: str) -> bool:
+        return self.pending is not None and self.pending[0] == recipient and datetime.now() < self.pending[1]
+
+    def bind_pending(self, address: str, recipient: str) -> bool:
+        """A függő hozzájárulás az éppen beállított postafiókra (ha még érvényes)."""
+        if not self.has_pending(recipient):
+            self.pending = None
+            return False
+        self.pending = None
+        self.grant(address, recipient)
+        return True
+
+
 # --- egy levél feldolgozása ---------------------------------------------------------------------
 
 def _end_of(start: datetime, minutes: int) -> datetime:

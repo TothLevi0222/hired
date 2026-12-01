@@ -218,3 +218,91 @@ def test_interview_endpoints(monkeypatch):
     assert all(item["id"] != lumen["id"] for item in after["items"])
     assert client.get("/api/interviews.ics?source=demo").text.count("BEGIN:VEVENT") == 1
     assert client.post("/api/interviews/nincs/confirm", json={"source": "demo"}).status_code == 404
+
+
+# --- adatkezelési hozzájárulás --------------------------------------------------------------
+
+class LiveLikeLLM(MockLLM):
+    """Éles szolgáltatónak látszó modell (a hozzájárulás címzettjének változásához)."""
+
+    mode = "api"
+    label = "OpenAI"
+    base_url = "https://api.openai.com/v1"
+
+
+@pytest.fixture
+def consent_server(monkeypatch, tmp_path):
+    raw = (config.DATA_DIR / "interview_inbox" / "01_meghivo_kodmuhely.eml").read_bytes()
+    real_init = ImapInbox.__init__
+
+    def init(self, address, password, host="", **kwargs):
+        real_init(self, address, password, host, connect=lambda h: FakeImap(raw))
+
+    monkeypatch.setattr(ImapInbox, "__init__", init)
+    monkeypatch.setattr(config, "ROOT", tmp_path)  # a .env-írás ne a valódi fájlba menjen
+    monkeypatch.setattr(server, "llm", MockLLM())
+    monkeypatch.setattr(server, "mailbox", ImapInbox("valaki@gmail.com", "jelszo"))
+    monkeypatch.setattr(server, "interview_store", interviews.InterviewStore(tmp_path / "interjuk.json"))
+    monkeypatch.setattr(server, "interview_consent", interviews.Consent(tmp_path / "hozzajarulas.json"))
+    kicks = []
+    monkeypatch.setattr(server, "_kick_interview_scan", lambda: kicks.append(1))
+    return TestClient(server.app), tmp_path, kicks
+
+
+def test_own_mailbox_is_not_read_without_consent(consent_server):
+    client, tmp_path, kicks = consent_server
+    state = client.get("/api/interviews").json()
+    assert state["consent"]["required"] and not state["consent"]["granted"]
+    assert server._mailbox_fetch() is None  # a háttérfigyelő sem olvas
+    assert client.post("/api/interviews/scan", json={"source": "mailbox"}).status_code == 409
+    assert client.post("/api/interviews/consent", json={"grant": True},
+                       headers={"Origin": "https://evil.example"}).status_code == 403
+    assert not (tmp_path / "hozzajarulas.json").exists()
+
+    granted = client.post("/api/interviews/consent", json={"grant": True}).json()
+    assert granted["consent"]["granted"] and granted["consent"]["recipient"] == "" and kicks == [1]
+    record = server.interview_consent.record
+    assert record["address"] == "valaki@gmail.com" and record["recipient"] == "mock"
+    scanned = client.post("/api/interviews/scan", json={"source": "mailbox"}).json()
+    assert scanned["ok"] and scanned["items"][0]["company"] == "Kódműhely Kft."
+
+
+def test_consent_lapses_when_model_provider_or_mailbox_changes(consent_server, monkeypatch):
+    client, _, _ = consent_server
+    client.post("/api/interviews/consent", json={"grant": True})
+    monkeypatch.setattr(server, "llm", LiveLikeLLM())
+    state = client.get("/api/interviews").json()["consent"]
+    assert not state["granted"] and state["outdated"] and state["recipient"] == "OpenAI (api.openai.com)"
+    assert server._mailbox_fetch() is None
+
+    client.post("/api/interviews/consent", json={"grant": True})
+    assert server._consented()
+    monkeypatch.setattr(server, "mailbox", ImapInbox("masik@gmail.com", "jelszo"))
+    assert not server._consented() and server._mailbox_fetch() is None
+
+
+def test_revoking_stops_reading_and_can_delete_stored_data(consent_server):
+    client, tmp_path, _ = consent_server
+    client.post("/api/interviews/consent", json={"grant": True})
+    fetch = server._mailbox_fetch()
+    client.post("/api/interviews/scan", json={"source": "mailbox"})
+    assert (tmp_path / "interjuk.json").exists() and server.interview_store.items
+
+    kept = client.post("/api/interviews/consent", json={"grant": False}).json()
+    assert not kept["consent"]["granted"] and len(kept["items"]) == 1  # adatok maradnak, ha nem kérte a törlést
+    assert fetch() == []  # egy korábban elindult átnézés sem olvas már
+
+    client.post("/api/interviews/consent", json={"grant": True})
+    cleared = client.post("/api/interviews/consent", json={"grant": False, "delete_data": True}).json()
+    assert cleared["items"] == [] and not (tmp_path / "interjuk.json").exists()
+    assert not (tmp_path / "hozzajarulas.json").exists()
+
+
+def test_consent_can_come_first_and_binds_to_the_next_mailbox(consent_server, monkeypatch):
+    client, _, kicks = consent_server
+    monkeypatch.setattr(server, "mailbox", None)
+    pending = client.post("/api/interviews/consent", json={"grant": True}).json()["consent"]
+    assert pending["pending"] and not server.interview_consent.record and kicks == []
+    result = client.post("/api/settings/mailbox", json={"address": "valaki@gmail.com", "password": "jelszo"}).json()
+    assert result["ok"] and server._consented() and kicks == [1]
+    assert server.interview_consent.record["address"] == "valaki@gmail.com"

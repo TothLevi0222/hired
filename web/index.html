@@ -3,24 +3,263 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
   <title>HIRED – jelentkezés-asszisztens</title>
-  <link rel="icon" type="image/png" href="/static/assets/favicon.png">
+  <link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg?v=2">
+  <link rel="icon" type="image/png" sizes="64x64" href="/static/assets/favicon.png?v=2">
+  <link rel="apple-touch-icon" href="/static/assets/hired_logo.png?v=2">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header class="hero">
-    <div class="hero-inner">
-      <div>
-        <h1 class="logo">HIRED</h1>
-        <p class="tagline"><b>H</b>opefully <b>I</b>’ll <b>R</b>eally be <b>E</b>mploye<b>D</b> <span class="sep">·</span> többügynökös jelentkezés-asszisztens</p>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <img class="brand-logo" src="/static/assets/favicon.svg?v=2" alt="" width="34" height="34">
+        <div>
+          <div class="logo">HIRED</div>
+          <div class="tagline"><b>H</b>opefully <b>I</b>’ll <b>R</b>eally be <b>E</b>mploye<b>D</b></div>
+        </div>
       </div>
-      <div class="hero-side">
+
+      <nav class="side-nav" aria-label="Jelentkezés lépései">
+        <div class="side-label">Jelentkezés</div>
+        <a id="nav-cv" class="nav-step" href="#inputs" data-state="active"><span class="nav-icon">1</span><span class="nav-text">Önéletrajz</span><span class="nav-meta"></span></a>
+        <a id="nav-posting" class="nav-step" href="#posting-panel" data-state="todo"><span class="nav-icon">2</span><span class="nav-text">Álláshirdetés</span><span class="nav-meta"></span></a>
+        <a id="nav-agents" class="nav-step" href="#agents-card" data-state="todo"><span class="nav-icon">3</span><span class="nav-text">Ügynökök</span><span class="nav-meta"></span></a>
+        <a id="nav-result" class="nav-step" href="#result-card" data-state="locked" aria-disabled="true"><span class="nav-icon">4</span><span class="nav-text">Kész anyag</span><span class="nav-meta"></span></a>
+      </nav>
+
+      <nav class="side-nav" aria-label="Eszközök">
+        <div class="side-label">Eszközök</div>
+        <button id="interviews-open" class="nav-tool" type="button" title="A postafiókodban talált állásinterjúk és a naptár">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M16 3v4M8 3v4M3 10h18"></path></svg>
+          <span class="nav-text">Interjúk</span><span id="interviews-count" class="count" hidden></span>
+        </button>
+        <button id="mailbox-nav" class="nav-tool" type="button" title="Saját postafiók beállítása (csak olvasásra)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path></svg>
+          <span class="nav-text">Postafiók</span>
+        </button>
+        <button id="key-open" class="nav-tool" type="button" title="Saját API-kulcs megadása">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"></circle><path d="M10.8 12.2L20 3M16 7l3 3"></path></svg>
+          <span class="nav-text">API-kulcs</span>
+        </button>
+      </nav>
+
+      <div class="mode-card">
         <span id="mode" class="mode" title="Melyik motor fut az ügynökök mögött">…</span>
-        <button id="interviews-open" class="key-button" type="button" title="A postafiókodban talált állásinterjúk és a naptár">Interjúk <span id="interviews-count" class="count" hidden></span></button>
-        <button id="key-open" class="key-button" type="button" title="Saját API-kulcs megadása">API-kulcs</button>
+        <span class="mode-sub">többügynökös jelentkezés-asszisztens</span>
       </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="headline">
+          <div class="eyebrow">Új jelentkezés</div>
+          <h1 id="headline">Jelentkezési anyag készítése</h1>
+          <div id="headline-sub" class="headline-sub">Önéletrajz és álláshirdetés → igazított önéletrajz, motivációs levél és hiánylista</div>
+        </div>
+        <div class="topbar-side">
+          <span id="round-label" class="status"></span>
+          <button id="cancel-run" class="button small danger" type="button" hidden>Megszakítás</button>
+        </div>
+      </header>
+
+      <main>
+        <section id="inputs" class="inputs">
+          <div class="columns">
+            <div class="panel card" id="cv-panel">
+              <h2><span class="step">1</span>Önéletrajz</h2>
+              <div class="row">
+                <select id="demo-cvs" class="demo-select" aria-label="Demó önéletrajz">
+                  <option value="">Demó önéletrajz választása…</option>
+                </select>
+                <label class="button ghost">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"></path></svg>
+                  Fájl feltöltése
+                  <input type="file" id="cv-file" accept=".pdf,.docx,.md,.markdown,.txt" hidden>
+                </label>
+                <button id="cv-chat-open" class="button ghost" type="button" title="Nincs önéletrajzod? A HIRED kikérdez, és összeállítja."><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>Önéletrajz készítése beszélgetéssel</button>
+              </div>
+              <p id="cv-note" class="hint note"></p>
+              <p id="privacy-note" class="hint privacy"></p>
+              <textarea id="cv-text" rows="12" placeholder="Válassz demó-önéletrajzot, tölts fel egy PDF, Word vagy Markdown fájlt, másold ide a szöveget – vagy ha még nincs önéletrajzod, készítsd el beszélgetéssel."></textarea>
+              <details class="extras">
+                <summary>Kiegészítők <span class="optional">saját projektek, saját motivációs levél – opcionális</span></summary>
+                <label class="field">Saját projektek <span class="optional">opcionális</span>
+                  <textarea id="projects" rows="3" placeholder="Rövid lista azokról a projektekről, amik nincsenek benne az önéletrajzban."></textarea>
+                </label>
+                <div class="field">
+                  <div class="row letter-head">
+                    <span>Saját motivációs levél <span class="optional">opcionális</span></span>
+                    <label class="button ghost small">
+                      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"></path></svg>
+                      Levél feltöltése
+                      <input type="file" id="letter-file" accept=".pdf,.docx,.md,.markdown,.txt" hidden>
+                    </label>
+                  </div>
+                  <textarea id="own-letter" rows="4" placeholder="Ha van már motivációs leveled, másold ide vagy töltsd fel: a HIRED ezt igazítja a hirdetéshez, a hangvételét és a saját motivációdat megtartva. Ha üres, újat ír."></textarea>
+                  <p id="letter-note" class="hint note"></p>
+                </div>
+              </details>
+            </div>
+
+            <div class="panel card" id="posting-panel">
+              <h2><span class="step">2</span>Álláshirdetés</h2>
+              <div class="tabs source-tabs" id="source-tabs" role="tablist">
+                <button type="button" data-source="web" class="active">Keresés a weben</button>
+                <button type="button" data-source="mail">LinkedIn-értesítők (e-mail)</button>
+              </div>
+              <div class="web-search source-panel" data-source-panel="web">
+                <div class="web-row">
+                  <input id="web-keyword" type="text" placeholder="Keresőszó – üresen az önéletrajzod alapján keres" aria-label="Keresőszó">
+                  <button id="discover-keyword" class="button dark">Keresés a Profession.hu-n</button>
+                </div>
+                <div class="filters">
+                  <label>Megye
+                    <select id="filter-region"><option value="">Mindegy</option></select>
+                  </label>
+                  <label>Település
+                    <input id="filter-city" type="text" placeholder="pl. Szeged">
+                  </label>
+                  <label>Munkavégzés
+                    <select id="filter-work-mode">
+                      <option value="">Mindegy</option>
+                      <option value="onsite">Bejárós</option>
+                      <option value="remote">Online (távmunka)</option>
+                      <option value="hybrid">Mindkettő (hibrid)</option>
+                    </select>
+                  </label>
+                  <label>Heti óraszám
+                    <select id="filter-hours">
+                      <option value="">Mindegy</option>
+                      <option value="full">Teljes munkaidő (40 óra)</option>
+                      <option value="part">Részmunkaidő (20–30 óra)</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="web-row">
+                  <input id="web-url" type="url" placeholder="Vagy egy karrier- / találati oldal címe: https://…" aria-label="Karrier- vagy találati oldal címe">
+                  <button id="discover-url" class="button">Oldal átnézése</button>
+                </div>
+                <p id="keyword-note" class="hint note"></p>
+                <p class="hint">A böngészőügynök megnyitja az oldalt, kigyűjti a hirdetéseket, és a választottat beolvassa.
+                  A más helyszínű, de távmunkában végezhető hirdetéseket jelöli.</p>
+              </div>
+              <div class="web-search source-panel" data-source-panel="mail" hidden>
+                <p class="hint">A LinkedIn állásértesítő e-mailjeidből gyűjti ki a hirdetéseket (az utolsó két hétből, csak olvasásra).</p>
+                <div class="row">
+                  <select id="discover-source" class="source-select" title="Honnan olvassa az állásértesítőket">
+                    <option value="demo">demó-postafiók</option>
+                    <option value="mailbox">saját postafiók</option>
+                  </select>
+                  <button id="mailbox-open" class="button small" type="button">Postafiók beállítása…</button>
+                </div>
+                <div class="row">
+                  <button id="discover" class="button dark">Állások keresése az értesítőkből</button>
+                </div>
+              </div>
+              <div id="search-running" class="search-running" hidden>
+                <span class="ticker-dot"></span>
+                <span id="search-running-text">Keresés folyamatban…</span>
+                <button id="cancel-search" class="button small danger" type="button">Megszakítás</button>
+              </div>
+              <div id="results" class="results">
+                <details id="browser-log-wrap" class="browser-log-wrap" hidden open>
+                  <summary id="browser-log-summary">Böngészési napló</summary>
+                  <ol id="browser-log" class="browser-log"></ol>
+                </details>
+                <div id="recommendations" class="recommendations"></div>
+              </div>
+              <label class="field posting-label" for="posting-text">A hirdetés szövege
+                <span class="optional">a kiválasztott hirdetésé, vagy másold be ide bármelyiket</span></label>
+              <textarea id="posting-text" rows="10" placeholder="A hirdetés teljes szövege."></textarea>
+              <label class="check">
+                <input type="checkbox" id="plant">
+                <span>Demó: egy kitalált állítás beültetése az író 1. körös tervezetébe, a tényellenőr bemutatásához</span>
+              </label>
+            </div>
+          </div>
+          <div class="actions card">
+            <span id="form-error" class="error"></span>
+            <button id="apply" class="button primary">Jelentkezési anyag készítése<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"></path></svg></button>
+          </div>
+        </section>
+
+        <section class="card" id="agents-card">
+          <div class="row between">
+            <h2>Ügynökök</h2>
+            <label class="toggle" title="Futás közben a lap az éppen készülő részhez görget">
+              <input type="checkbox" id="follow" checked> Automatikus görgetés
+            </label>
+          </div>
+          <div class="pipeline-wrap">
+            <div id="pipeline" class="pipeline"></div>
+          </div>
+          <div class="run-foot">
+            <div class="run-score">
+              <div id="run-ring" class="ring" title="A HR-kritikus utolsó pontszáma"><span id="run-ring-value">–</span><small>/ 10</small></div>
+              <div class="run-score-text">
+                <b>HR-kritikus</b>
+                <span>utolsó pontszám · cél: <b id="run-target" class="accent-text">8</b></span>
+                <span id="run-rounds" class="mono"></span>
+              </div>
+            </div>
+            <p class="loop-note">Az író, a tényellenőr és a HR-kritikus hurokban dolgozik: legfeljebb <span id="max-rounds">3</span> kör (+1 javító kör, ha valami kimaradt), vagy amíg a pontszám el nem éri a <span id="target">8</span>-at.</p>
+          </div>
+          <div id="run-error" class="error"></div>
+        </section>
+
+        <section class="card" id="match-card" hidden>
+          <h2>Követelmények és illesztés</h2>
+          <p id="analysis-meta" class="hint"></p>
+          <p id="match-summary" class="lead"></p>
+          <div class="table-wrap">
+            <table id="match-table">
+              <thead>
+                <tr><th>Követelmény</th><th>Típus</th><th>Státusz</th><th>Bizonyíték az önéletrajzból</th><th>Javaslat</th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card" id="rounds-card" hidden>
+          <h2>Körök: író → tényellenőr → HR-kritikus</h2>
+          <div id="rounds" class="scores"></div>
+        </section>
+
+        <section class="card" id="result-card" hidden>
+          <div class="row between">
+            <h2>Kész anyag</h2>
+            <div class="row">
+              <span class="export"><span class="export-label">Önéletrajz</span><button id="print-cv" class="button ghost">PDF</button><button id="download-cv-docx" class="button ghost">Word</button><button id="download-cv" class="button ghost">.md</button></span>
+              <span class="export"><span class="export-label">Levél</span><button id="print-letter" class="button ghost">PDF</button><button id="download-letter-docx" class="button ghost">Word</button><button id="download-letter" class="button ghost">.md</button></span>
+            </div>
+          </div>
+          <div class="tabs" id="tabs">
+            <button data-tab="compare" class="active">Eredeti és igazított önéletrajz</button>
+            <button data-tab="letter">Motivációs levél</button>
+            <button data-tab="gaps">Hiánylista <span id="gaps-count" class="count"></span></button>
+          </div>
+          <div class="tab-panel show-diff" data-panel="compare" id="compare">
+            <div class="diff-bar">
+              <label class="toggle"><input type="checkbox" id="diff-toggle" checked> Változások kiemelése</label>
+              <span class="legend added">új vagy átírt sor</span>
+              <span class="legend dropped">az igazítottból kimaradt</span>
+              <span id="diff-stats" class="hint"></span>
+            </div>
+            <div class="columns">
+              <div><span class="doc-label">Eredeti</span><div id="original-cv" class="doc"></div></div>
+              <div><span class="doc-label new">Igazított</span><div id="tailored-cv" class="doc new"></div></div>
+            </div>
+            <div id="omitted" class="omitted-list"></div>
+          </div>
+          <div class="tab-panel" data-panel="letter" hidden><div id="letter" class="doc new narrow"></div></div>
+          <div class="tab-panel" data-panel="gaps" hidden><ul id="gaps" class="gaps"></ul></div>
+        </section>
+      </main>
     </div>
-  </header>
+  </div>
 
   <dialog id="interviews-dialog" class="key-dialog wide">
     <form method="dialog">
@@ -36,6 +275,36 @@
         <button id="interviews-scan" class="button primary small" type="button">Átnézés most</button>
         <button id="interviews-mailbox" class="button small" type="button">Postafiók beállítása…</button>
       </div>
+      <section id="interviews-consent" class="iv-consent" hidden>
+        <h3>1. lépés: az adatkezelés megerősítése</h3>
+        <p class="hint">Az interjúfigyelő csak akkor nyúl a saját postafiókodhoz, ha itt megerősíted. Pontosan ezt teszi:</p>
+        <p id="consent-outdated" class="hint warn" hidden>A korábbi hozzájárulásod más postafiókra vagy más modellszolgáltatóra
+          szólt, ezért újra meg kell erősítened.</p>
+        <ul>
+          <li><b>Mit olvas:</b> a(z) <span id="consent-address"></span> postafiók beérkezett leveleit az utolsó
+            <span id="consent-days">14</span> napból, <b>csak olvasásra</b>: semmit nem jelöl olvasottnak, nem töröl, nem küld.</li>
+          <li><b>Mi marad a gépen:</b> az előszűrés (szerepel-e a levélben interjúra utaló szó) ezen a gépen fut. A többi levél
+            nem hagyja el a gépet, és nem is tároljuk.</li>
+          <li id="consent-recipient"></li>
+          <li><b>Mit tárol:</b> a felismert interjúk adatait (cég, pozíció, időpont, helyszín, online link, kapcsolattartó, a levél
+            tárgya, feladója és egy idézet belőle), valamint az átnézett levelek azonosítóját, hogy egyet se nézzen meg kétszer.
+            Mindezt csak ezen a gépen (<code>data/local/</code>), a GitHubra nem kerül fel.</li>
+          <li><b>Naptár:</b> a naptárfeed csak ezen a gépen érhető el. A Google Naptárba csak akkor kerül adat, ha egy interjúnál
+            te kattintasz a „Google Naptár” gombra.</li>
+          <li><b>Visszavonás:</b> bármikor itt, egy kattintással. A figyelés azonnal leáll, és ha kéred, minden tárolt adat törlődik.</li>
+        </ul>
+        <p class="hint">Ha később másik postafiókot vagy másik modellszolgáltatót állítasz be, a hozzájárulás érvényét veszti,
+          és újra meg kell erősítened.</p>
+        <label class="check"><input id="consent-check" type="checkbox"> Elolvastam, és hozzájárulok, hogy az interjúfigyelő így
+          kezelje a leveleimet.</label>
+        <div class="row interviews-row">
+          <button id="consent-grant" class="button primary small" type="button" disabled>Megerősítés</button>
+        </div>
+      </section>
+      <p id="interviews-consent-ok" class="hint note iv-consent-ok" hidden>
+        <span id="consent-ok-text"></span>
+        <button id="consent-revoke" class="button small" type="button">Hozzájárulás visszavonása…</button>
+      </p>
       <p id="interviews-status" class="hint note"></p>
       <p id="interviews-error" class="error"></p>
       <ul id="interviews-list" class="interviews-list"></ul>
@@ -63,7 +332,8 @@
       <h2>Saját postafiók</h2>
       <p class="hint">A HIRED a LinkedIn-állásértesítőidet olvassa ki az utolsó két hétből, az interjúfigyelő pedig
         ugyanebből az időszakból az interjúmeghívókat keresi; mindkettő <b>csak olvasásra</b>:
-        nem jelöl olvasottnak, nem töröl és nem küld semmit. A modell csak az interjúra utaló leveleket látja. Gmailnél <b>alkalmazásjelszó</b> kell
+        nem jelöl olvasottnak, nem töröl és nem küld semmit. Az interjúfigyelő csak akkor indul el, ha az Interjúk ablakban
+        külön megerősíted az adatkezelést; a modell ezután is csak az interjúra utaló leveleket látja. Gmailnél <b>alkalmazásjelszó</b> kell
         (Google-fiók → Biztonság → Kétlépcsős azonosítás → Alkalmazásjelszavak), nem a fiók jelszava.</p>
       <label class="field">E-mail-cím
         <input id="mailbox-address" type="text" autocomplete="off" spellcheck="false" placeholder="pl. valaki@gmail.com">
@@ -121,7 +391,7 @@
         <h2>Önéletrajz készítése</h2>
         <p class="hint">Nincs még önéletrajzod? Válaszolj a kérdésekre, a HIRED összeállítja. Csak azt írja bele, amit tőled hall.</p>
       </div>
-      <button id="cv-chat-close" class="button small" type="button" aria-label="Bezárás">✕</button>
+      <button id="cv-chat-close" class="button ghost small" type="button" aria-label="Bezárás"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
     </div>
     <div class="chat-body">
       <div class="chat-pane">
@@ -143,194 +413,12 @@
           <span>Sorról sorra átnéztem: minden adat igaz, mindegyiket én adtam meg, és a nevek is helyesen (ékezettel) szerepelnek. <b>Jóváhagyom.</b></span>
         </label>
         <div class="key-actions">
-          <button id="cv-chat-use" class="button primary" type="button" disabled title="Előbb hagyd jóvá az önéletrajzot">Használom ezt az önéletrajzot →</button>
+          <button id="cv-chat-use" class="button primary" type="button" disabled title="Előbb hagyd jóvá az önéletrajzot">Használom ezt az önéletrajzot<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"></path></svg></button>
           <button id="cv-chat-reset" class="button" type="button">Újrakezdés</button>
         </div>
       </div>
     </div>
   </dialog>
-
-  <main>
-    <section class="card" id="inputs">
-      <div class="columns">
-        <div class="panel">
-          <h2><span class="step">1</span>Önéletrajz</h2>
-          <div class="row">
-            <select id="demo-cvs" class="demo-select" aria-label="Demó önéletrajz">
-              <option value="">Demó önéletrajz választása…</option>
-            </select>
-            <label class="button ghost">
-              ↑ Fájl feltöltése
-              <input type="file" id="cv-file" accept=".pdf,.docx,.md,.markdown,.txt" hidden>
-            </label>
-            <button id="cv-chat-open" class="button primary small" type="button" title="Nincs önéletrajzod? A HIRED kikérdez, és összeállítja.">✎ Önéletrajz készítése beszélgetéssel</button>
-          </div>
-          <p id="cv-note" class="hint note"></p>
-          <p id="privacy-note" class="hint privacy"></p>
-          <textarea id="cv-text" rows="12" placeholder="Válassz demó-önéletrajzot, tölts fel egy PDF, Word vagy Markdown fájlt, másold ide a szöveget – vagy ha még nincs önéletrajzod, készítsd el beszélgetéssel."></textarea>
-          <label class="field">Saját projektek <span class="optional">opcionális</span>
-            <textarea id="projects" rows="3" placeholder="Rövid lista azokról a projektekről, amik nincsenek benne az önéletrajzban."></textarea>
-          </label>
-          <div class="field">
-            <div class="row letter-head">
-              <span>Saját motivációs levél <span class="optional">opcionális</span></span>
-              <label class="button ghost small">
-                ↑ Levél feltöltése
-                <input type="file" id="letter-file" accept=".pdf,.docx,.md,.markdown,.txt" hidden>
-              </label>
-            </div>
-            <textarea id="own-letter" rows="4" placeholder="Ha van már motivációs leveled, másold ide vagy töltsd fel: a HIRED ezt igazítja a hirdetéshez, a hangvételét és a saját motivációdat megtartva. Ha üres, újat ír."></textarea>
-            <p id="letter-note" class="hint note"></p>
-          </div>
-        </div>
-
-        <div class="panel">
-          <h2><span class="step">2</span>Álláshirdetés</h2>
-          <div class="tabs source-tabs" id="source-tabs" role="tablist">
-            <button type="button" data-source="web" class="active">Keresés a weben</button>
-            <button type="button" data-source="mail">LinkedIn-értesítők (e-mail)</button>
-          </div>
-          <div class="web-search source-panel" data-source-panel="web">
-            <div class="filters">
-              <label>Megye
-                <select id="filter-region"><option value="">Mindegy</option></select>
-              </label>
-              <label>Település
-                <input id="filter-city" type="text" placeholder="pl. Szeged">
-              </label>
-              <label>Munkavégzés
-                <select id="filter-work-mode">
-                  <option value="">Mindegy</option>
-                  <option value="onsite">Bejárós</option>
-                  <option value="remote">Online (távmunka)</option>
-                  <option value="hybrid">Mindkettő (hibrid)</option>
-                </select>
-              </label>
-              <label>Heti óraszám
-                <select id="filter-hours">
-                  <option value="">Mindegy</option>
-                  <option value="full">Teljes munkaidő (40 óra)</option>
-                  <option value="part">Részmunkaidő (20–30 óra)</option>
-                </select>
-              </label>
-            </div>
-            <div class="web-row">
-              <input id="web-keyword" type="text" placeholder="Keresőszó – üresen az önéletrajzod alapján keres">
-              <button id="discover-keyword" class="button dark">Keresés a Profession.hu-n</button>
-            </div>
-            <div class="web-row">
-              <input id="web-url" type="url" placeholder="Vagy egy karrier- / találati oldal címe: https://…">
-              <button id="discover-url" class="button dark">Oldal átnézése</button>
-            </div>
-            <p id="keyword-note" class="hint note"></p>
-            <p class="hint">A böngészőügynök megnyitja az oldalt, kigyűjti a hirdetéseket, és a választottat beolvassa.
-              A más helyszínű, de távmunkában végezhető hirdetéseket jelöli.</p>
-          </div>
-          <div class="web-search source-panel" data-source-panel="mail" hidden>
-            <p class="hint">A LinkedIn állásértesítő e-mailjeidből gyűjti ki a hirdetéseket (az utolsó két hétből, csak olvasásra).</p>
-            <div class="row">
-              <select id="discover-source" class="source-select" title="Honnan olvassa az állásértesítőket">
-                <option value="demo">demó-postafiók</option>
-                <option value="mailbox">saját postafiók</option>
-              </select>
-              <button id="mailbox-open" class="button small" type="button">Postafiók beállítása…</button>
-            </div>
-            <div class="row">
-              <button id="discover" class="button dark">Állások keresése az értesítőkből</button>
-            </div>
-          </div>
-          <div id="search-running" class="search-running" hidden>
-            <span class="ticker-dot"></span>
-            <span id="search-running-text">Keresés folyamatban…</span>
-            <button id="cancel-search" class="button small danger" type="button">■ Megszakítás</button>
-          </div>
-          <div id="results" class="results">
-            <details id="browser-log-wrap" class="browser-log-wrap" hidden open>
-              <summary id="browser-log-summary">Böngészési napló</summary>
-              <ol id="browser-log" class="browser-log"></ol>
-            </details>
-            <div id="recommendations" class="recommendations"></div>
-          </div>
-          <label class="field posting-label" for="posting-text">A hirdetés szövege
-            <span class="optional">a kiválasztott hirdetésé, vagy másold be ide bármelyiket</span></label>
-          <textarea id="posting-text" rows="10" placeholder="A hirdetés teljes szövege."></textarea>
-          <label class="check">
-            <input type="checkbox" id="plant">
-            <span>Demó: egy kitalált állítás beültetése az író 1. körös tervezetébe, a tényellenőr bemutatásához</span>
-          </label>
-        </div>
-      </div>
-      <div class="actions">
-        <span id="form-error" class="error"></span>
-        <button id="apply" class="button primary">Jelentkezési anyag készítése →</button>
-      </div>
-    </section>
-
-    <section class="card" id="agents-card">
-      <div class="row between">
-        <h2>Ügynökök</h2>
-        <div class="row">
-          <span id="round-label" class="status"></span>
-          <button id="cancel-run" class="button small danger" type="button" hidden>■ Megszakítás</button>
-          <label class="toggle" title="Futás közben a lap az éppen készülő részhez görget">
-            <input type="checkbox" id="follow" checked> Automatikus görgetés
-          </label>
-        </div>
-      </div>
-      <div id="pipeline" class="pipeline"></div>
-      <p class="loop-note">Az író, a tényellenőr és a HR-kritikus hurokban dolgozik: legfeljebb <span id="max-rounds">3</span> kör (+1 javító kör, ha valami kimaradt), vagy amíg a pontszám el nem éri a <span id="target">8</span>-at.</p>
-      <div id="run-error" class="error"></div>
-    </section>
-
-    <section class="card" id="match-card" hidden>
-      <h2>Követelmények és illesztés</h2>
-      <p id="analysis-meta" class="hint"></p>
-      <p id="match-summary" class="lead"></p>
-      <div class="table-wrap">
-        <table id="match-table">
-          <thead>
-            <tr><th>Követelmény</th><th>Típus</th><th>Státusz</th><th>Bizonyíték az önéletrajzból</th><th>Javaslat</th></tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="card" id="rounds-card" hidden>
-      <h2>Körök: író → tényellenőr → HR-kritikus</h2>
-      <div id="rounds" class="scores"></div>
-    </section>
-
-    <section class="card" id="result-card" hidden>
-      <div class="row between">
-        <h2>Kész anyag</h2>
-        <div class="row">
-          <span class="export"><span class="export-label">Önéletrajz</span><button id="print-cv" class="button ghost">PDF</button><button id="download-cv-docx" class="button ghost">Word</button><button id="download-cv" class="button ghost">.md</button></span>
-          <span class="export"><span class="export-label">Levél</span><button id="print-letter" class="button ghost">PDF</button><button id="download-letter-docx" class="button ghost">Word</button><button id="download-letter" class="button ghost">.md</button></span>
-        </div>
-      </div>
-      <div class="tabs" id="tabs">
-        <button data-tab="compare" class="active">Eredeti és igazított önéletrajz</button>
-        <button data-tab="letter">Motivációs levél</button>
-        <button data-tab="gaps">Hiánylista <span id="gaps-count" class="count"></span></button>
-      </div>
-      <div class="tab-panel show-diff" data-panel="compare" id="compare">
-        <div class="diff-bar">
-          <label class="toggle"><input type="checkbox" id="diff-toggle" checked> Változások kiemelése</label>
-          <span class="legend added">új vagy átírt sor</span>
-          <span class="legend dropped">az igazítottból kimaradt</span>
-          <span id="diff-stats" class="hint"></span>
-        </div>
-        <div class="columns">
-          <div><span class="doc-label">Eredeti</span><div id="original-cv" class="doc"></div></div>
-          <div><span class="doc-label new">Igazított</span><div id="tailored-cv" class="doc new"></div></div>
-        </div>
-        <div id="omitted" class="omitted-list"></div>
-      </div>
-      <div class="tab-panel" data-panel="letter" hidden><div id="letter" class="doc new narrow"></div></div>
-      <div class="tab-panel" data-panel="gaps" hidden><ul id="gaps" class="gaps"></ul></div>
-    </section>
-  </main>
 
   <div id="ticker" class="ticker" hidden>
     <span class="ticker-dot"></span>
