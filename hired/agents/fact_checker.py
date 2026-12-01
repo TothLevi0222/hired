@@ -309,6 +309,17 @@ _YEAR = re.compile(r"^(19|20)\d\d$")
 _SUMMARY_SECTION = re.compile(r"bemutatkoz|összefoglal|rólam|profil|summary|profile|about", re.I)
 
 
+def has_summary(markdown: str) -> bool:
+    """Van-e tartalom bemutatkozó jellegű címsor alatt."""
+    heading = ""
+    for line in markdown.splitlines():
+        if line.lstrip().startswith("#"):
+            heading = line.strip("# ").strip()
+        elif line.strip() and _SUMMARY_SECTION.search(heading):
+            return True
+    return False
+
+
 def silently_dropped(
     cv_text: str, tailored_cv: str, accepted: list[RemovedItem], *, min_coverage: float = 0.4
 ) -> list[RemovedItem]:
@@ -322,6 +333,10 @@ def silently_dropped(
     # kihagyott sor szavai máshol is előfordulnak, és a kihagyás észrevétlen maradna.)
     tailored_lines = [set(_stems_of(line)) for line in tailored_cv.splitlines() if line.strip()]
     excused = {_norm(item.text) for item in accepted}
+    # A bemutatkozás átírható, de el nem tűnhet: ha az igazított CV-ben már nincs bemutatkozás
+    # (valós eset: kimaradt, és üres „Bemutatkozás” cím maradt a PDF-ben), az eredeti sorai is
+    # ugyanúgy visszakeresendők, kihagyásként sem fogadhatók el.
+    summary_kept = has_summary(tailored_cv)
     missing: list[RemovedItem] = []
     lines = [line for line in cv_text.splitlines() if line.strip()]
     heading = ""
@@ -329,8 +344,13 @@ def silently_dropped(
         if line.lstrip().startswith("#"):
             heading = line.strip("# ").strip()
             continue
-        if index < 2 or _SUMMARY_SECTION.search(heading):
-            continue  # név és elérhetőség (a személyes adatok mindig maradnak), bemutatkozás
+        in_summary = bool(_SUMMARY_SECTION.search(heading))
+        if index < 2 or (in_summary and summary_kept):
+            continue  # név és elérhetőség (a személyes adatok mindig maradnak), megtartott bemutatkozás
+        if in_summary:  # nincs bemutatkozás: a szavai máshol is előfordulhatnak, ezért nem mérünk
+            text = _LINE_MARKER.sub("", line).replace("**", "").strip()
+            missing.append(RemovedItem(text=text, reason="Eltűnt a bemutatkozás az igazított önéletrajzból."))
+            continue
         norm = _norm(line)
         if norm in excused or any(norm in item or item in norm for item in excused if len(item) >= 8):
             continue
@@ -413,15 +433,22 @@ def restore_lines(tailored_cv: str, cv_text: str, items: list[RemovedItem]) -> s
                 parents = [p for p in parents if p[0] < level] + [(level, line)]
             elif _norm(item.text) and _norm(item.text) in _norm(line):
                 break
+        summary_heading = next((p[1].strip() for p in parents if p[0] > 1 and _SUMMARY_SECTION.search(p[1])), "")
+        if summary_heading:  # a bemutatkozás csak a saját címe alá kerülhet, a `# Név` alá nem
+            parents = [(2, summary_heading)]
         target = None
         for _, parent in sorted(parents, key=lambda p: -p[0]):
             key = _heading_key(parent)
             target = next((i for i, line in enumerate(lines) if key and _heading_key(line) == key), None)
             if target is not None:
                 break
-        new_line = f"- {item.text}"
+        new_line = item.text if summary_heading else f"- {item.text}"  # a bemutatkozás bekezdés, nem tétel
         if target is None:
-            lines += ["", new_line]
+            if summary_heading:  # a címével együtt a név és az elérhetőség után, az első szakasz elé
+                first = next((i for i, line in enumerate(lines) if line.startswith("## ")), len(lines))
+                lines[first:first] = [summary_heading, "", new_line, ""]
+            else:
+                lines += ["", new_line]
             continue
         # A tétel/szakasz vége: a következő címsor (vagy félkövér tétel-sor) előtti utolsó nem üres sor.
         end = target
