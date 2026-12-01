@@ -1,19 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="HIRED">
-  <!-- Csempe: a felület éjkék kártyaszíne, vékony kerettel -->
-  <rect width="1024" height="1024" rx="224" fill="#121829"/>
-  <rect x="10" y="10" width="1004" height="1004" rx="214" fill="none" stroke="#263048" stroke-width="20"/>
-  <!-- Önéletrajz-lap (papír) -->
-  <path d="M284 176h312l120 120v524a28 28 0 0 1-28 28H284a28 28 0 0 1-28-28V204a28 28 0 0 1 28-28z" fill="#F7F8FB"/>
-  <path d="M596 176v92a28 28 0 0 0 28 28h92z" fill="#C5CBD8"/>
-  <circle cx="374" cy="292" r="58" fill="#3A4560"/>
-  <rect x="460" y="252" width="104" height="34" rx="17" fill="#1D2433"/>
-  <rect x="460" y="304" width="56" height="26" rx="13" fill="#C5CBD8"/>
-  <rect x="316" y="448" width="340" height="30" rx="15" fill="#C5CBD8"/>
-  <rect x="316" y="524" width="280" height="30" rx="15" fill="#C5CBD8"/>
-  <rect x="316" y="600" width="250" height="30" rx="15" fill="#C5CBD8"/>
-  <rect x="316" y="676" width="190" height="30" rx="15" fill="#C5CBD8"/>
-  <!-- Korall pipa: a kész, ellenőrzött anyag -->
-  <circle cx="724" cy="752" r="200" fill="#121829"/>
-  <circle cx="724" cy="752" r="164" fill="#FF7A59"/>
-  <path d="M640 756l64 64 112-128" fill="none" stroke="#121829" stroke-width="54" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <!-- Apple-ikon: lekerekített négyzet, felülről lefelé finoman sötétedő rendszerkék -->
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3aa0ff"/>
+      <stop offset="1" stop-color="#0062d8"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="lift" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#002a66" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" rx="230" fill="url(#bg)"/>
+  <rect width="1024" height="1024" rx="230" fill="url(#sheen)"/>
+  <!-- Önéletrajz-lap -->
+  <g filter="url(#lift)">
+    <path d="M296 176h296l136 136v516a36 36 0 0 1-36 36H296a36 36 0 0 1-36-36V212a36 36 0 0 1 36-36z" fill="#ffffff"/>
+  </g>
+  <path d="M592 176v100a36 36 0 0 0 36 36h100z" fill="#d6e4f5"/>
+  <circle cx="380" cy="300" r="56" fill="#cfe0f6"/>
+  <rect x="464" y="262" width="104" height="32" rx="16" fill="#1d1d1f"/>
+  <rect x="464" y="310" width="60" height="24" rx="12" fill="#d2d2d7"/>
+  <rect x="320" y="448" width="344" height="28" rx="14" fill="#e5e5ea"/>
+  <rect x="320" y="520" width="290" height="28" rx="14" fill="#e5e5ea"/>
+  <rect x="320" y="592" width="250" height="28" rx="14" fill="#e5e5ea"/>
+  <rect x="320" y="664" width="190" height="28" rx="14" fill="#e5e5ea"/>
+  <!-- Ellenőrzött: zöld pipa fehér kerettel -->
+  <g filter="url(#lift)">
+    <circle cx="728" cy="756" r="190" fill="#ffffff"/>
+  </g>
+  <circle cx="728" cy="756" r="160" fill="#34c759"/>
+  <path d="M648 760l58 58 106-120" fill="none" stroke="#ffffff" stroke-width="50" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

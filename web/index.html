@@ -3,18 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <title>HIRED – jelentkezés-asszisztens</title>
-  <link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg?v=2">
-  <link rel="icon" type="image/png" sizes="64x64" href="/static/assets/favicon.png?v=2">
-  <link rel="apple-touch-icon" href="/static/assets/hired_logo.png?v=2">
+  <link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg?v=3">
+  <link rel="icon" type="image/png" sizes="64x64" href="/static/assets/favicon.png?v=3">
+  <link rel="apple-touch-icon" href="/static/assets/hired_logo.png?v=3">
+  <link rel="preload" href="/static/assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <div class="app">
     <aside class="sidebar">
       <div class="brand">
-        <img class="brand-logo" src="/static/assets/favicon.svg?v=2" alt="" width="34" height="34">
+        <img class="brand-logo" src="/static/assets/favicon.svg?v=3" alt="" width="32" height="32">
         <div>
           <div class="logo">HIRED</div>
           <div class="tagline"><b>H</b>opefully <b>I</b>’ll <b>R</b>eally be <b>E</b>mploye<b>D</b></div>
@@ -197,7 +200,10 @@
           </div>
           <div class="run-foot">
             <div class="run-score">
-              <div id="run-ring" class="ring" title="A HR-kritikus utolsó pontszáma"><span id="run-ring-value">–</span><small>/ 10</small></div>
+              <div id="run-ring" class="ring" title="A HR-kritikus utolsó pontszáma">
+                <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="ring-track" cx="50" cy="50" r="42"></circle><circle class="ring-fill" cx="50" cy="50" r="42" pathLength="100"></circle></svg>
+                <span id="run-ring-value">–</span><small>/ 10</small>
+              </div>
               <div class="run-score-text">
                 <b>HR-kritikus</b>
                 <span>utolsó pontszám · cél: <b id="run-target" class="accent-text">8</b></span>
