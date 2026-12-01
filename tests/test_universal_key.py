@@ -339,3 +339,17 @@ def test_keycheck_reports_when_nothing_accepts_the_key(tmp_path, capsys):
     out = capsys.readouterr().out
     assert code == 1 and "--cim" in out
     assert not (tmp_path / ".env").exists()
+
+
+def test_fast_model_serves_low_effort_agents_only(monkeypatch):
+    monkeypatch.setattr(config, "API_MODEL_FAST", "gyors-teszt")
+    used = []
+
+    def handler(request):
+        used.append(json.loads(request.content)["model"])
+        return _reply(ANALYSIS)
+
+    llm = _llm(handler)
+    for effort in ("low", "medium"):
+        asyncio.run(llm.structured(agent="x", system="s", inputs={"a": "b"}, schema=JobAnalysis, effort=effort))
+    assert used == ["gyors-teszt", "gpt-teszt"]

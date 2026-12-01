@@ -499,7 +499,18 @@ async def apply(
                 await run.emit("planted", round=round_number, text=planted)
 
         await run.emit("agent_start", agent="fact_checker", round=round_number, detail="Állítások visszakeresése")
-        verdict = await _verify(llm, draft, cv_text, evidence, analysis, table, posting_text)
+        await run.emit("agent_start", agent="critic", round=round_number, detail="Toborzói pontozás")
+        # A kritikus a tényellenőrzés előtti változat másolatát pontozza, így a két hívás egyszerre fut
+        # (körönként egy modellhívásnyi idő). A törölt állítások a következő körben a removed listából
+        # jutnak el az íróhoz, a végleges anyagot pedig a záró ellenőrzés még egyszer átnézi.
+        critic_task = asyncio.create_task(
+            critic.review(llm, analysis=analysis, draft=draft.model_copy(deep=True), round_number=round_number)
+        )
+        try:
+            verdict = await _verify(llm, draft, cv_text, evidence, analysis, table, posting_text)
+        except BaseException:
+            critic_task.cancel()
+            raise
         removed.extend(verdict.unsupported)
         # Kihagyások: csak az eredetiben ténylegesen szereplő, a hirdetéshez semmilyen módon nem
         # kapcsolódó elem maradhat ki; a védett szakaszok elemei mindig visszakerülnek.
@@ -542,8 +553,7 @@ async def apply(
             letter_issues=letter_todo,
         )
 
-        await run.emit("agent_start", agent="critic", round=round_number, detail="Toborzói pontozás")
-        last_review = await critic.review(llm, analysis=analysis, draft=draft, round_number=round_number)
+        last_review = await critic_task
         overall = critic.overall_score(last_review)
         scores.append(overall)
         await run.emit("agent_done", agent="critic", round=round_number, detail=f"{overall}/10")

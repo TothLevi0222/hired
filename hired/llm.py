@@ -291,6 +291,7 @@ class OpenAICompatLLM:
         # Üres modellnév (saját gateway, kézzel kitöltött .env): az első hívás előtt a szolgáltató
         # modelllistájából választunk, így a szerver akkor is elindul.
         self.model = model or config.API_MODEL or self.provider.default_model
+        self.fast_model = config.API_MODEL_FAST
         if not base_url:
             raise LLMError("Az API módhoz add meg a HIRED_API_BASE_URL címet a .env-ben (vagy futtasd: kulcs_beallitas.bat).")
         self._setup(base_url, api_key, {**self.provider.headers}, transport)
@@ -368,9 +369,10 @@ class OpenAICompatLLM:
             },
             {"role": "user", "content": render_inputs(inputs)},
         ]
+        model = self.fast_model if effort == "low" and self.fast_model else self.model
         problem = ""
         for _ in range(2):
-            content = await self._complete(agent, messages, schema.__name__, schema_json)
+            content = await self._complete(agent, messages, schema.__name__, schema_json, model)
             try:
                 return schema.model_validate_json(extract_json(content))
             except (ValidationError, ValueError) as exc:
@@ -386,8 +388,9 @@ class OpenAICompatLLM:
                 ]
         raise LLMError(f"A(z) {agent} ügynök nem adott a sémának megfelelő választ ({problem[:200]}).")
 
-    async def _complete(self, agent: str, messages: list[dict], name: str, schema_json: dict) -> str:
-        body: dict = {"model": self.model, "messages": messages, self._max_tokens_param: config.OMNIROUTE_MAX_TOKENS}
+    async def _complete(self, agent: str, messages: list[dict], name: str, schema_json: dict, model: str = "") -> str:
+        model = model or self.model
+        body: dict = {"model": model, "messages": messages, self._max_tokens_param: config.OMNIROUTE_MAX_TOKENS}
         if self._json_schema_supported:
             body["response_format"] = {
                 "type": "json_schema",
@@ -470,7 +473,8 @@ class OpenAICompatLLM:
         if status == 429:
             raise LLMUnavailable(f"Túl sok kérés (rate limit) – {self.label}. Próbáld újra kicsit később.")
         if status == 404 and self.mode == "api":
-            raise LLMError(f"A(z) „{self.model}” modell nem érhető el ({self.label}). Állítsd be a HIRED_API_MODEL-t.")
+            setting = "HIRED_API_MODEL" if model == self.model else "HIRED_API_MODEL_FAST"
+            raise LLMError(f"A(z) „{model}” modell nem érhető el ({self.label}). Állítsd be a {setting}-t.")
         if status >= 500:
             raise LLMUnavailable(f"{self.label}-hiba ({status}) a(z) {agent} ügynöknél: {text[:300]}")
         if status >= 400:
@@ -481,6 +485,7 @@ class OpenAICompatLLM:
 
     _unreachable_hint = "van internet, és jó a HIRED_API_BASE_URL?"
     _last_headers: dict[str, str] = {}
+    fast_model = ""  # az OmniRoute-nál nincs külön gyors modell (ott a combo dönt)
 
     def _swap_max_tokens(self, body: dict, text: str) -> bool:
         """A tokenkorlát igazítása a modell 400-as válasza alapján; True, ha érdemes újrapróbálni.

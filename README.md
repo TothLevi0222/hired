@@ -79,6 +79,8 @@ A kulcsot csak az előadás előtt kapjuk meg, és nem tudjuk előre, melyik szo
 4. `--teljes` esetén végigfuttat egy teljes jelentkezést a demó-önéletrajzzal (néhány perc), és ügynökönként kiírja az időket.
 5. Ha működik, beírja a `.env`-be (`HIRED_LLM=api`, `HIRED_API_KEY`, `HIRED_API_BASE_URL`, `HIRED_API_MODEL`). A régi `.env` megmarad `.env.bak` néven. Utána: `start_hired.bat`.
 
+Gyorsítás: a `HIRED_API_MODEL_FAST` (a `.env`-ben, kézzel) egy gyors, olcsó modellt ad a mellékes lépésekre (hirdetéselemzés, gyorspontozás, nyelvi ellenőrzés, böngészés, formázás). Az író, az illesztő, a tényellenőr és a kritikus marad a `HIRED_API_MODEL`-en. Példa xAI-kulcsnál: `HIRED_API_MODEL=grok-4`, `HIRED_API_MODEL_FAST=grok-4-fast-non-reasoning` (a pontos neveket a szolgáltató modelllistája adja).
+
 Ha a tanár címet (base URL) vagy modellnevet is ad: `kulcs_beallitas.bat --cim https://…/v1 --modell …`. Ha a kulcsot egyik szolgáltató sem fogadja el, a program kiírja, és a HIRED az eddigi beállítással (vagy mock módban) indul.
 
 A kliens magától kezeli a szolgáltatók ismert eltéréseit: `max_completion_tokens` (újabb OpenAI-modellek), kisebb kimeneti korlát, levágott válasz (újrapróbálás nagyobb korláttal), JSON-séma nélküli modellek, streamelés helyett egyben érkező válasz, és a rate limit. Ez utóbbi közös kulcsnál valószínű, mert az egész csoport ugyanazt a keretet használja.
@@ -147,12 +149,12 @@ hired/
   server.py          FastAPI: REST + élő eseményfolyam (SSE), méretkorlátok, Host-ellenőrzés
 web/                 a felület (sima HTML/CSS/JS, build nélkül)
 data/demo/           tíz kitalált önéletrajz (informatika, egészségügy, mérnöki, szakmunka, kereskedelem, pénzügy, oktatás), demó-postafiók, demó interjú-postafiók, elmentett hirdetések
-tests/               279 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
+tests/               280 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
 beadas/              a kurzus leadandó anyagai, leadásonként egy mappában
 docs/                VALTOZASNAPLO.md – mi változott és mikor, a legújabb felül
 ```
 
-A folyamat: **állásfelderítő → hirdetéselemző → illesztő** egyszer fut, utána **író → tényellenőr → HR-kritikus** hurokban, legfeljebb 3 körig, vagy amíg az összpontszám el nem éri a 8-at. Az összpontszámot a kód számolja a szempontok átlagából, nem a modell.
+A folyamat: **állásfelderítő → hirdetéselemző → illesztő** egyszer fut, utána **író → tényellenőr + HR-kritikus** hurokban (a tényellenőr és a kritikus egyszerre fut; a kritikus a tényellenőrzés előtti tervezetet pontozza), legfeljebb 3 körig, vagy amíg az összpontszám el nem éri a 8-at. Az összpontszámot a kód számolja a szempontok átlagából, nem a modell.
 
 A végén a **nyelvi ellenőr** minden futásnál átnézi a végleges önéletrajzot és levelet: helyesírás, nyelvtan, központozás és fordítás (más nyelvű szavak és sorok, tükörfordítás, rossz szakkifejezés). A modell javaslatait a kód csak akkor írja be, ha a hibás rész szó szerint megvan, és a javítás nem változtat számot, elérhetőséget, és nem hoz új tartalmat. A biztonságos javításokat (szóköz, írásjel, ismétlődő szó, a szakaszcímek és a „jelenleg/present” a dokumentum nyelvén) szabályok végzik, így mock módban is lefutnak. A kész önéletrajzban nem marad tartalom nélküli cím: ha egy szakasz minden sora kiesett (például a tényellenőr törölte), a címe is kimarad. Ez az interjúval készült önéletrajzra és a Word-letöltésre is igaz. Az interjúnál a nyelvi ellenőr csak elírást javíthat, mert ott minden szónak a felhasználótól kell származnia.
 

@@ -44,6 +44,10 @@ OMNIROUTE_MAX_TOKENS = int(os.getenv("OMNIROUTE_MAX_TOKENS", "8000"))
 API_KEY = os.getenv("HIRED_API_KEY", "").strip()
 API_BASE_URL = os.getenv("HIRED_API_BASE_URL", "").strip().rstrip("/")
 API_MODEL = os.getenv("HIRED_API_MODEL", "").strip()
+# Gyors, olcsó modell a mellékes lépésekre (effort="low": hirdetéselemzés, gyorspontozás, nyelvi
+# ellenőrzés, böngészés, formázás). Az író, a tényellenőr és a kritikus marad a HIRED_API_MODEL-en.
+# Üresen: minden ügynök a HIRED_API_MODEL-t használja.
+API_MODEL_FAST = os.getenv("HIRED_API_MODEL_FAST", "").strip()
 # Ennyi másodpercet várunk az első válaszdarabra (gondolkodó modellek sokáig hallgatnak előtte).
 API_FIRST_TOKEN_TIMEOUT = float(os.getenv("HIRED_API_FIRST_TOKEN_TIMEOUT", "150"))
 # Demóbiztosíték, alapból BEKAPCSOLVA: ha egy éles hívás végleg elbukik (elfogyott ingyenes keret,
