@@ -39,7 +39,7 @@ A felhasználó 2026-11-30-án kérte, hogy a dokumentáció minden nap végén 
    - az ág nincs lemaradva: `git rev-list HEAD..@{u}` üres;
    - a még nem pusholt commitok (`git rev-list @{u}..HEAD`) mind csak dokumentációs fájlt érintenek (lásd a 4. pontot; ellenőrzés: `git diff --name-only @{u}..HEAD`). Más munkát nem viszel fel a GitHubra.
 4. Dokumentációs fájlok, csak ezek kerülhetnek a commitba:
-   - `docs/VALTOZASNAPLO.md`, a `docs/` már követett (commitolt) fájljai, `.claude/CLAUDE.md`, `.claude/dokumentalo/UTASITAS.md`;
+   - `docs/VALTOZASNAPLO.md`, a `docs/` már követett (commitolt) fájljai, `.claude/CLAUDE.md`, `.claude/dokumentalo/UTASITAS.md`, `.claude/dokumentalo/README.md`;
    - a `docs/` új, más munkamenet által írt fájlja csak akkor, ha a felhasználó jóváhagyta (lista: `allapot.md`, „Feltöltés”). Amíg nincs döntés, maradjon ki, és a változásnapló se említse, mert az is nyilvános;
    - a `.gitignore`, ha csak a dokumentáló sora változott;
    - a `README.md` és a `.env.example`, de csak ha a `hired/`, `web/`, `tests/` alatt nincs commitolatlan változás (különben még nem commitolt kódot írnának le). Ilyenkor ezek kimaradnak, és ezt jelezd.
@@ -52,5 +52,5 @@ A felhasználó 2026-11-30-án kérte, hogy a dokumentáció minden nap végén 
 ## Ha az ütemezés elveszett
 
 A CronCreate-ütemezések csak addig élnek, amíg ez a munkamenet fut, és 30 nap után lejárnak. Újraindítás után a felhasználó ezt írja ide: „indítsd újra az ütemezést”. Ilyenkor hozd létre újra mindkettőt:
-- óránként (`17 * * * *`): „Automatikus dokumentáló kör: hajtsd végre a .claude/dokumentalo/UTASITAS.md lépéseit. Ha nincs új változás, egy sorban jelezd, és állj meg.”
+- 3 óránként (`17 */3 * * *`; 2026-12-01 óta, a felhasználó kérésére, a Claude-keret kímélésére): „Automatikus dokumentáló kör: hajtsd végre a .claude/dokumentalo/UTASITAS.md lépéseit. Ha nincs új változás, egy sorban jelezd, és állj meg.”
 - este (`23 23 * * *`): „Esti dokumentáló kör és GitHub-feltöltés: hajtsd végre a .claude/dokumentalo/UTASITAS.md dokumentáló körét, majd a „Napi feltöltés a GitHubra” részt.”
