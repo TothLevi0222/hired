@@ -22,16 +22,16 @@ FIXTURES = Path(__file__).parent / "fixtures" / "photo_cv"
 
 # Az A és a B fájlban szereplő összes szövegdarab (a Word-dokumentum forrása alapján).
 TEXT_A = [
-    "Németh Réka",
-    "Telefon: +36 30 555 0142 · E-mail: nemeth.reka@example.com",  # fejléc
+    "Szőke Éva",
+    "Telefon: +36 30 555 0399 · E-mail: szoke.eva@example.com",  # fejléc
     "Hozzájárulok, hogy személyes adataimat a kiválasztási folyamat céljából kezeljék.",  # lábléc
     "Ügyfélszolgálati munkatárs · Budapest",
     "LinkedIn-profilom",
-    "https://www.linkedin.com/in/nemethreka-demo",  # a link címe
-    "Mobil: 06-30-555-0142",  # nem törhető kötőjelekkel
+    "https://www.linkedin.com/in/szokeeva-demo",  # a link címe
+    "Mobil: 06-30-555-0399",  # nem törhető kötőjelekkel
     "Szakmai tapasztalat",
     "Ügyfélszolgálati munkatárs (angol nyelvű)",
-    "Northbridge Services Kft., Budapest · 2023. március – jelenleg",
+    "Hídfő Services Kft., Budapest · 2023. március – jelenleg",
     "Napi 45–60 angol nyelvű megkeresés kezelése telefonon, e-mailben és chaten.",
     "Ügyfélelégedettség (CSAT): 94%; első kapcsolatfelvételre megoldott ügyek: 81%.",
     "Személyes adatok",
@@ -41,10 +41,10 @@ TEXT_A = [
     "Jogosítvány: B kategória",  # szövegdoboz
 ]
 TEXT_B = [
-    "Elérhetőség", "+36 30 555 0142", "nemeth.reka@example.com", "Nyelvek", "Angol – C1", "Német – B1",
-    "Németh Réka", "Ügyfélszolgálati munkatárs", "Szakmai tapasztalat",
+    "Elérhetőség", "+36 30 555 0399", "szoke.eva@example.com", "Nyelvek", "Angol – C1", "Német – B1",
+    "Szőke Éva", "Ügyfélszolgálati munkatárs", "Szakmai tapasztalat",
     "Ügyfélszolgálati munkatárs (angol nyelvű)",
-    "Northbridge Services Kft., Budapest · 2023. március – jelenleg",
+    "Hídfő Services Kft., Budapest · 2023. március – jelenleg",
     "Napi 45–60 angol nyelvű megkeresés kezelése.",
     "Tanulmányok",
     "Kereskedelem és marketing BA – Budapesti Gazdasági Egyetem, 2019–2023",
@@ -65,17 +65,17 @@ def test_photo_cv_keeps_every_piece_of_text(name, expected):
     markdown = extract_text(name, data)
     missing = [text for text in expected if _squeeze(text) not in _squeeze(markdown)]
     assert not missing, f"{name}: hiányzik {missing}\n\n{markdown}"
-    assert markdown.startswith("# Németh Réka\n")
+    assert markdown.startswith("# Szőke Éva\n")
     assert image_count(name, data) == 1  # a fénykép: nem szöveg, de számon tartjuk
 
 
 def test_word_header_footer_link_and_hungarian_styles():
     markdown = extract_text("cv.docx", (FIXTURES / "A_lebego_foto.docx").read_bytes())
     # a fejléc a név után, a lábléc a végén
-    assert markdown.startswith("# Németh Réka\n\nTelefon: +36 30 555 0142 · E-mail: nemeth.reka@example.com\n")
+    assert markdown.startswith("# Szőke Éva\n\nTelefon: +36 30 555 0399 · E-mail: szoke.eva@example.com\n")
     assert markdown.rstrip().endswith("Hozzájárulok, hogy személyes adataimat a kiválasztási folyamat céljából kezeljék.")
-    assert "LinkedIn-profilom (https://www.linkedin.com/in/nemethreka-demo)" in markdown
-    assert "Mobil: 06-30-555-0142" in markdown
+    assert "LinkedIn-profilom (https://www.linkedin.com/in/szokeeva-demo)" in markdown
+    assert "Mobil: 06-30-555-0399" in markdown
     # a magyar Word „Cmsor1”, „Cmsor2”, „Felsorols” stílusai
     assert "\n## Szakmai tapasztalat\n" in markdown
     assert "\n### Ügyfélszolgálati munkatárs (angol nyelvű)\n" in markdown
@@ -85,11 +85,11 @@ def test_word_header_footer_link_and_hungarian_styles():
 def test_sidebar_pdf_keeps_columns_and_reading_order():
     markdown = extract_text("cv.pdf", (FIXTURES / "B_oldalsav_foto.pdf").read_bytes())
     # a név a fő hasáb tetején: a fő hasáb jön előbb, a név alatti pozíció a név mellett marad
-    assert markdown.startswith("# Németh Réka\n\nÜgyfélszolgálati munkatárs\n\n## Szakmai tapasztalat")
+    assert markdown.startswith("# Szőke Éva\n\nÜgyfélszolgálati munkatárs\n\n## Szakmai tapasztalat")
     # az azonos magasságban lévő oldalsáv- és főhasáb-szöveg nem olvad egy sorba
     assert "example.com Tanulmányok" not in markdown and "2019–2023 Nyelvek" not in markdown
     assert "Kereskedelem és marketing BA – Budapesti Gazdasági Egyetem, 2019–2023" in markdown
-    assert "## Elérhetőség\n\n- +36 30 555 0142\n- nemeth.reka@example.com" in markdown
+    assert "## Elérhetőség\n\n- +36 30 555 0399\n- szoke.eva@example.com" in markdown
     # a külön kirajzolt szóköz megmarad: „március – jelenleg”, nem „március –jelenleg”
     assert "2023. március – jelenleg" in markdown
 
@@ -253,23 +253,23 @@ def test_pdf_keeps_spaces_links_hyphens_and_the_cv_title():
 
 def test_faithfulness_check_has_no_tolerance():
     source = "\n".join([
-        "Teszt Elek", "Budapest · teszt.elek@example.com · +36 30 555 0142",
+        "Teszt Elek", "Budapest · teszt.elek@example.com · +36 30 555 0399",
         "Példa Kft. · 2021 – 2023", "Minta Zrt. · 2019 – 2021",
         "Angol: C1", "Német: B1", "CSAT: 94%", "FCR: 81%", "B kategóriás jogosítvány",
     ])
     invented = (
-        "# Teszt Elek\n\n- Budapest\n- teszt.elek@example.com\n- +36 30 555 0142\n\n## Tapasztalat\n\n"
+        "# Teszt Elek\n\n- Budapest\n- teszt.elek@example.com\n- +36 30 555 0399\n\n## Tapasztalat\n\n"
     )
     assert "új szavak" in check_faithful(source, invented)  # a „Tapasztalat” szakaszcím kitalált
     fine = (
-        "# Teszt Elek\n\nBudapest · teszt.elek@example.com · +36 30 555 0142\n\n"
+        "# Teszt Elek\n\nBudapest · teszt.elek@example.com · +36 30 555 0399\n\n"
         "**Példa Kft.** · 2021 – 2023\n\n**Minta Zrt.** · 2019 – 2021\n\n"
         "- Angol: C1\n- Német: B1\n\n- CSAT: 94%\n- FCR: 81%\n\n- B kategóriás jogosítvány"
     )
     assert check_faithful(source, fine) is None
     broken = {
         "e-mail-cím törölve": fine.replace(" · teszt.elek@example.com", ""),
-        "telefonszám vége törölve": fine.replace(" 0142", ""),
+        "telefonszám vége törölve": fine.replace(" 0399", ""),
         "egy sor törölve": fine.replace("\n- B kategóriás jogosítvány", ""),
         "dátumok felcserélve": fine.replace("2021 – 2023", "X").replace("2019 – 2021", "2021 – 2023").replace("X", "2019 – 2021"),
         "nyelvszintek felcserélve": fine.replace("Angol: C1", "Angol: X").replace("Német: B1", "Német: C1").replace("Angol: X", "Angol: B1"),
@@ -308,6 +308,6 @@ def test_upload_reports_the_photo(monkeypatch):
         payload = {"filename": name, "content_base64": base64.b64encode((FIXTURES / name).read_bytes()).decode()}
         result = client.post("/api/cv/parse", json=payload).json()
         assert "1 kép" in result["note"] and "írd be kézzel" in result["note"], name
-        assert result["text"].startswith("# Németh Réka")
+        assert result["text"].startswith("# Szőke Éva")
     plain = {"filename": "cv.md", "content_base64": base64.b64encode("# Teszt Elek".encode()).decode()}
     assert "note" not in client.post("/api/cv/parse", json=plain).json()

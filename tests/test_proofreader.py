@@ -26,12 +26,12 @@ def no_delay(monkeypatch):
 
 def test_empty_headings_are_dropped():
     cv = (
-        "# Németh Réka\n\nBudapest · reka@example.com\n\n## Bemutatkozás\n\n## Szakmai tapasztalat\n\n"
+        "# Szőke Éva\n\nBudapest · eva@example.com\n\n## Bemutatkozás\n\n## Szakmai tapasztalat\n\n"
         "### Ügyfélszolgálati munkatárs\n- Napi 45–60 megkeresés\n\n## Projektek\n\n### Szakdolgozat\n\n"
         "## Nyelvtudás\n-\n---\n\n## Egyéb\n"
     )
     assert drop_empty_headings(cv) == (
-        "# Németh Réka\n\nBudapest · reka@example.com\n\n## Szakmai tapasztalat\n\n"
+        "# Szőke Éva\n\nBudapest · eva@example.com\n\n## Szakmai tapasztalat\n\n"
         "### Ügyfélszolgálati munkatárs\n- Napi 45–60 megkeresés\n"
     )
 

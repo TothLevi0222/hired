@@ -133,8 +133,8 @@ INTERJÚ
 - A készségeket csoportosíthatod („Programozás: Python, SQL”, „Irodai szoftverek: Excel”).
 - Egységes forma: időszak „2022–2025”, „2023 nyara”; nyelv „Angol – B2, középfokú nyelvvizsga”;
   a sorok nagybetűvel kezdődnek, a helyesírás hibátlan.
-- Ha a felhasználó ékezet nélkül ír („nemeth reka, szeged, adatrogzito”), az önéletrajzban minden szó
-  ékezetesen, helyesen szerepeljen, a nevek és helynevek is („Németh Réka”, „Szeged”, „adatrögzítő”).
+- Ha a felhasználó ékezet nélkül ír („szoke eva, szeged, adatrogzito”), az önéletrajzban minden szó
+  ékezetesen, helyesen szerepeljen, a nevek és helynevek is („Szőke Éva”, „Szeged”, „adatrögzítő”).
 - A telefonszámot úgy írd, ahogy a felhasználó megadta – a formázást a kód elvégzi.
 
 Szerkezet:
@@ -162,9 +162,9 @@ PÉLDA a megfogalmazásra (csak minta, ebből semmit ne írj a felhasználó ön
   - Áru kipakolása és a polcok feltöltése"""
 
 ACCENT_SYSTEM = """\
-Magyar szöveget kapsz, amelyet a szerzője ékezetek nélkül gépelt be (például „nemeth reka”,
+Magyar szöveget kapsz, amelyet a szerzője ékezetek nélkül gépelt be (például „szoke eva”,
 „adatrogzito diakmunka”, „kozepfoku nyelvvizsga”). Tedd ki a hiányzó ékezeteket a helyesírás szerint
-(„Németh Réka”, „adatrögzítő diákmunka”, „középfokú nyelvvizsga”), a személy- és helyneveken is
+(„Szőke Éva”, „adatrögzítő diákmunka”, „középfokú nyelvvizsga”), a személy- és helyneveken is
 („szeged” → „Szeged”, „szekesfehervar” → „Székesfehérvár”). A neveket és a mondatok elejét nagybetűvel
 írhatod.
 
@@ -698,7 +698,7 @@ def same_letters(original: str, accented: str) -> bool:
 
 
 async def restore_accents(llm: LLM, text: str, timeout: float = ACCENT_TIMEOUT) -> str:
-    """Az ékezet nélkül beírt válasz ékezetes alakja („nemeth reka, szeged” → „Németh Réka, Szeged”).
+    """Az ékezet nélkül beírt válasz ékezetes alakja („szoke eva, szeged” → „Szőke Éva, Szeged”).
     Ha a modell nem válaszol, vagy bármi mást is megváltoztatna, az eredeti szöveg marad."""
     try:
         result = await asyncio.wait_for(
