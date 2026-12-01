@@ -2,15 +2,17 @@
 
 Mi változott és mikor, a legújabb felül. A „Folyamatban” rész a még nem commitolt munkát mutatja, a dátumos részek a git-előzményekből készülnek (zárójelben a commit).
 
-_Utolsó frissítés: 2026-12-01 11:40_
+_Utolsó frissítés: 2026-12-01 11:43_
 
 ## Folyamatban (még nincs commitolva)
 
-- **Körönkénti pontszám gyűrűn** – fejlesztés alatt. A körök kártyáin a pontszám is ugyanazon a gyűrűs kijelzőn látszik, mint a futás összpontszáma. Fájlok: `web/app.js`, `web/style.css`.
+Jelenleg nincs.
 
 ## 2026-12-01
 
-A `nyelvi-ellenor` ágon (`d5e76a8`, `2c74612`), még nincs a `main` ágban:
+A `nyelvi-ellenor` ágon (`c35a9b9`, `d5e76a8`, `2c74612`), még nincs a `main` ágban:
+
+- **Körönkénti pontszám gyűrűn** (`c35a9b9`): a Körök kártyán minden kör pontszáma ugyanazon a gyűrűs kijelzőn látszik, mint a futás összpontszáma: futás közben üres, utána a pontszám színével telik (piros, narancs vagy zöld). A nyomtatási (PDF) nézet változatlanul rendben van. Fájlok: `web/app.js`, `web/style.css`. Új végpont, környezeti változó és teszt nincs.
 
 - **Apple-stílusú felület, világos és sötét móddal** (`d5e76a8`): a felület a rendszer beállítását követi (világos vagy sötét), eddig csak sötét volt. Kék kiemelés, zöld, narancs és piros állapotszínek. Betű: Inter (helyben, a `web/assets/fonts/` mappából, SIL OFL 1.1 licenccel); Macen az SF Pro jelenik meg. Kapszula alakú gombok, szegmentált vezérlő, kapcsolók (Automatikus görgetés, Változások kiemelése) és lenyíló menük. Lebegő, áttetsző oldalsáv és elmosott felső sáv. A pontszám gyűrűs kijelzőn látszik, a futó ügynök körül forgó folyamatjelző. A csevegés buborékos, a dokumentumok fehér lapon jelennek meg. Új alkalmazásikon: kék alap, fehér lap, zöld pipa.
   Fájlok: `web/style.css` (újraírva), `web/index.html`, `web/assets/` (ikonok újragenerálva), új `web/assets/fonts/InterVariable.woff2` és `Inter-LICENSE.txt`. Új végpont, környezeti változó és teszt nincs.
