@@ -2,15 +2,13 @@
 
 Mi változott és mikor, a legújabb felül. A „Folyamatban” rész a még nem commitolt munkát mutatja, a dátumos részek a git-előzményekből készülnek (zárójelben a commit).
 
-_Utolsó frissítés: 2026-12-01 11:43_
+_Utolsó frissítés: 2026-12-01 11:46_
 
 ## Folyamatban (még nincs commitolva)
 
 Jelenleg nincs.
 
 ## 2026-12-01
-
-A `nyelvi-ellenor` ágon (`c35a9b9`, `d5e76a8`, `2c74612`), még nincs a `main` ágban:
 
 - **Körönkénti pontszám gyűrűn** (`c35a9b9`): a Körök kártyán minden kör pontszáma ugyanazon a gyűrűs kijelzőn látszik, mint a futás összpontszáma: futás közben üres, utána a pontszám színével telik (piros, narancs vagy zöld). A nyomtatási (PDF) nézet változatlanul rendben van. Fájlok: `web/app.js`, `web/style.css`. Új végpont, környezeti változó és teszt nincs.
 
