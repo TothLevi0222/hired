@@ -2,21 +2,23 @@
 
 Mi változott és mikor, a legújabb felül. A „Folyamatban” rész a még nem commitolt munkát mutatja, a dátumos részek a git-előzményekből készülnek (zárójelben a commit).
 
-_Utolsó frissítés: 2026-12-01 11:05_
+_Utolsó frissítés: 2026-12-01 11:40_
 
 ## Folyamatban (még nincs commitolva)
 
-Jelenleg nincs.
+- **Körönkénti pontszám gyűrűn** – fejlesztés alatt. A körök kártyáin a pontszám is ugyanazon a gyűrűs kijelzőn látszik, mint a futás összpontszáma. Fájlok: `web/app.js`, `web/style.css`.
 
 ## 2026-12-01
 
-A `nyelvi-ellenor` ágon (`2c74612`), még nincs a `main` ágban:
+A `nyelvi-ellenor` ágon (`d5e76a8`, `2c74612`), még nincs a `main` ágban:
 
-- **Új, sötét felület („sötét munkaasztal”)**: éjkék alap, korall kiemelés; az önéletrajz és a levél előnézete világos „papíron” jelenik meg. A fejléc helyett bal oldalsáv: a lépések (Önéletrajz, Álláshirdetés, Ügynökök, Kész anyag) állapottal (kész / most ez jön / zárolva), alatta az eszközök (Interjúk, Postafiók, API-kulcs) és a módjelző. Ragadós felső sáv a kiválasztott hirdetés címével, a kör állapotával és a Megszakítás gombbal. Az Ügynökök kártya idővonal lett (a körök vonallal összekötve, a hurok kerettel), alatta pontszám-kör a HR-kritikus utolsó pontszámával és a céllal. A saját projektek és a saját motivációs levél összecsukható „Kiegészítők” részbe került. Telefonon az oldalsáv felülre kerül.
+- **Apple-stílusú felület, világos és sötét móddal** (`d5e76a8`): a felület a rendszer beállítását követi (világos vagy sötét), eddig csak sötét volt. Kék kiemelés, zöld, narancs és piros állapotszínek. Betű: Inter (helyben, a `web/assets/fonts/` mappából, SIL OFL 1.1 licenccel); Macen az SF Pro jelenik meg. Kapszula alakú gombok, szegmentált vezérlő, kapcsolók (Automatikus görgetés, Változások kiemelése) és lenyíló menük. Lebegő, áttetsző oldalsáv és elmosott felső sáv. A pontszám gyűrűs kijelzőn látszik, a futó ügynök körül forgó folyamatjelző. A csevegés buborékos, a dokumentumok fehér lapon jelennek meg. Új alkalmazásikon: kék alap, fehér lap, zöld pipa.
+  Fájlok: `web/style.css` (újraírva), `web/index.html`, `web/assets/` (ikonok újragenerálva), új `web/assets/fonts/InterVariable.woff2` és `Inter-LICENSE.txt`. Új végpont, környezeti változó és teszt nincs.
+- **Új, sötét felület („sötét munkaasztal”)** (`2c74612`, az Apple-stílusú felület váltotta fel): éjkék alap, korall kiemelés; az önéletrajz és a levél előnézete világos „papíron” jelenik meg. A fejléc helyett bal oldalsáv: a lépések (Önéletrajz, Álláshirdetés, Ügynökök, Kész anyag) állapottal (kész / most ez jön / zárolva), alatta az eszközök (Interjúk, Postafiók, API-kulcs) és a módjelző. Ragadós felső sáv a kiválasztott hirdetés címével, a kör állapotával és a Megszakítás gombbal. Az Ügynökök kártya idővonal lett (a körök vonallal összekötve, a hurok kerettel), alatta pontszám-kör a HR-kritikus utolsó pontszámával és a céllal. A saját projektek és a saját motivációs levél összecsukható „Kiegészítők” részbe került. Telefonon az oldalsáv felülre kerül.
   Fájlok: `web/index.html`, `web/style.css`, `web/app.js`, `README.md`. Új végpont, környezeti változó és teszt nincs.
-- **Új logó a sötét felülethez**: éjkék csempe, papírszínű lap, korall pipa. Új ikon a böngészőfülön (SVG, kis méretre egyszerűsítve, PNG tartalékkal), a logó az oldalsávon a „HIRED” felirat mellett, és új asztali ikon (`hired.ico`, 16–256 px). Egy már meglévő asztali parancsikonon a Windows ikon-gyorsítótára miatt lehet, hogy csak az `asztali_ikon.bat` újrafuttatása után látszik.
+- **Új logó a sötét felülethez** (`2c74612`, az Apple-stílusú ikon váltotta fel): éjkék csempe, papírszínű lap, korall pipa. Új ikon a böngészőfülön (SVG, kis méretre egyszerűsítve, PNG tartalékkal), a logó az oldalsávon a „HIRED” felirat mellett, és új asztali ikon (`hired.ico`, 16–256 px). Egy már meglévő asztali parancsikonon a Windows ikon-gyorsítótára miatt lehet, hogy csak az `asztali_ikon.bat` újrafuttatása után látszik.
   Fájlok: új `web/assets/hired_logo.svg` és `web/assets/favicon.svg`; újragenerálva `web/assets/hired_logo.png`, `favicon.png`, `hired.ico`; módosult `web/index.html`, `web/style.css`.
-- **Interjúfigyelő: hozzájárulás az adatkezeléshez**: a saját postafiókot az interjúfigyelő csak kifejezett megerősítés után olvassa. Az Interjúk ablakban az első lépés egy tájékoztató: mit olvas, mi marad a gépen, mi kerül ki és kihez (a modellszolgáltató neve és címe; mock módban semmi), mit tárol és hol, és hogyan lehet visszavonni. Jelölőnégyzettel és a „Megerősítés” gombbal kell elfogadni, utána azonnal indul egy átnézés. Megerősítés nélkül sem a háttérfigyelő, sem a kézi átnézés nem olvas (a szerver 409-cel válaszol).
+- **Interjúfigyelő: hozzájárulás az adatkezeléshez** (`2c74612`): a saját postafiókot az interjúfigyelő csak kifejezett megerősítés után olvassa. Az Interjúk ablakban az első lépés egy tájékoztató: mit olvas, mi marad a gépen, mi kerül ki és kihez (a modellszolgáltató neve és címe; mock módban semmi), mit tárol és hol, és hogyan lehet visszavonni. Jelölőnégyzettel és a „Megerősítés” gombbal kell elfogadni, utána azonnal indul egy átnézés. Megerősítés nélkül sem a háttérfigyelő, sem a kézi átnézés nem olvas (a szerver 409-cel válaszol).
   - A hozzájárulás egy postafiókra és egy modellszolgáltatóra szól. Ha bármelyik változik, vagy a tájékoztató új változata jelenik meg, újra meg kell erősíteni.
   - Ha még nincs beállítva postafiók, előbb a megerősítés jön: ez 30 percig függőben marad (csak a memóriában), és arra a postafiókra érvényes, amelyet közvetlenül utána beállítanak.
   - Visszavonáskor a figyelés azonnal leáll, egy már elindult átnézés sem olvas tovább, és kérésre a tárolt interjúk is törlődnek.
