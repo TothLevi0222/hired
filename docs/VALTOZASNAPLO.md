@@ -2,11 +2,21 @@
 
 Mi változott és mikor, a legújabb felül. A „Folyamatban” rész a még nem commitolt munkát mutatja, a dátumos részek a git-előzményekből készülnek (zárójelben a commit).
 
-_Utolsó frissítés: 2026-12-01 22:41_
+_Utolsó frissítés: 2026-12-02 22:29_
 
 ## Folyamatban (még nincs commitolva)
 
 Jelenleg nincs.
+
+## 2026-12-02
+
+- **A végső pontszám a végleges anyagra szól** (`f3e0d10`): a nyelvi ellenőr és a záró kódszintű őr után még egy kritikushívás pontozza a kész anyagot (+1 modellhívás, időkorlát: `HIRED_FINAL_CHECK_TIMEOUT`). Ha lejár vagy hibázik, a legjobb kör pontszáma marad, és a felület kiírja, hogy a végső pontozás kimaradt. A felület pontszámköre és a „Kész” sor a végleges pontszámot mutatja, a körönkénti kártyák maradnak. Új esemény: `final_review`; a `result` eseményben új mezők: `best_round_score`, `final_review_skipped`.
+- **A legjobb kör kiválasztása**: azonos nyelvnél előbb a levélteendők, aztán a pontszám, végül a hiányzó sorok döntenek, mert a hiányzó sorokat a kód a végén úgyis visszaírja. Fordításnál marad a régi sorrend. A megállási feltétel nem változott.
+- **Tényvédelem fordításnál és kitalált számok ellen**: ha a hirdetés más nyelvű, a kód a számokat, évszámokat, e-mail-címeket, telefonszámokat, linkeket és technológianeveket keresi vissza; a hiányt az író kapja meg pótlásra, és a végén „még hiányzik”-ként látszik. Minden nyelven új őr: a kitalált, legalább kétjegyű számot (pl. „1200 ügyfél”, „24/7”) a kód törli. Az önéletrajzban a sort, a levélben csak az érintett mondatot, így a bekezdés többi, valós mondata megmarad; a dátum („2021. 09. 15.”) nem esik szét. Az egyjegyű számot és az időtartamot („8 év”) nem nézi.
+- **Gyors modell Claude-módban is**: új környezeti változó: `HIRED_MODEL_FAST`. Claude-módban a mellékes lépések ezt használják; üresen nincs változás. Ha a megadott modell nem létezik, a hibaüzenet megnevezi, melyik változót kell javítani.
+- **Működési jegyzet**: új dokumentum, `docs/MUKODES_JEGYZET.md`. Mi működik most és hogyan, hol tért el a működés attól, aminek lennie kellene (a fenti javítások ebből készültek), és melyek az ismert, szándékos korlátok.
+- **Egyéb:** a tervdokumentum elején jelzés, hogy a november 24-i, leadott állapotot írja, és hogy a jelenlegi működés a README-ben és a működési jegyzetben van; a `.gitignore` kizárja a `HIRED_demonap.pptx`-et.
+  Fájlok: `hired/orchestrator.py`, `hired/agents/fact_checker.py`, `hired/llm.py`, `hired/config.py`, `web/app.js`, `.env.example`, `.gitignore`, `README.md`, `HIRED_tervdokumentum.md`, `docs/MUKODES_JEGYZET.md` és négy tesztfájl. Tesztek: 373 → 385.
 
 ## 2026-12-01
 
