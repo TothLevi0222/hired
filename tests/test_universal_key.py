@@ -353,3 +353,41 @@ def test_fast_model_serves_low_effort_agents_only(monkeypatch):
     for effort in ("low", "medium"):
         asyncio.run(llm.structured(agent="x", system="s", inputs={"a": "b"}, schema=JobAnalysis, effort=effort))
     assert used == ["gyors-teszt", "gpt-teszt"]
+
+
+@pytest.mark.parametrize("fast", ["claude-haiku-5-5", ""])
+def test_claude_mode_fast_model_serves_low_effort_agents_only(monkeypatch, fast):
+    """Claude-módban a HIRED_MODEL_FAST ugyanígy a mellékes lépéseket gyorsítja; üresen nincs változás.
+    A nem létező modellnél a hibaüzenet a megfelelő változót nevezi meg."""
+    import anthropic
+    from types import SimpleNamespace
+
+    from hired.llm import ClaudeLLM
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-teszt")
+    monkeypatch.setattr(config, "MODEL", "claude-opus-5-5")
+    monkeypatch.setattr(config, "MODEL_FAST", fast)
+    used, missing = [], set()
+
+    async def parse(**kwargs):
+        used.append(kwargs["model"])
+        if kwargs["model"] in missing:
+            request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+            raise anthropic.NotFoundError("not found", response=httpx.Response(404, request=request), body=None)
+        return SimpleNamespace(stop_reason="end_turn", parsed_output="ok")
+
+    llm = ClaudeLLM()
+    llm._client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(parse=parse)))
+
+    def call(effort):
+        return asyncio.run(llm.structured(agent="x", system="s", inputs={"a": "b"}, schema=JobAnalysis, effort=effort))
+
+    for effort in ("low", "medium"):
+        assert call(effort) == "ok"
+    assert used == [fast or "claude-opus-5-5", "claude-opus-5-5"]
+
+    missing.update({"claude-opus-5-5", "claude-haiku-5-5"})
+    with pytest.raises(LLMError, match="HIRED_MODEL_FAST" if fast else r"HIRED_MODEL-t"):
+        call("low")
+    with pytest.raises(LLMError, match=r"Állítsd be a HIRED_MODEL-t"):
+        call("medium")

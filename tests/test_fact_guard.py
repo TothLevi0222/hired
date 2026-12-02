@@ -385,8 +385,8 @@ def test_best_draft_is_kept_and_code_restores_what_the_model_would_not(monkeypat
                 return D(cv_markdown=CONDENSED.replace(DROPPED, ""), cover_letter_markdown=f"Levél {rounds}\n", change_notes="")
             if agent == "fact_checker":
                 return FactCheck(unsupported=[], cleaned_cv_markdown="", cleaned_cover_letter_markdown="")
-            if agent == "critic":  # 8, 8, 8, majd a javító körben 6
-                score = 6 if rounds > config.MAX_ROUNDS else 8
+            if agent == "critic":  # 8, 8, 8, majd a javító kör anyagára 6 (az anyagot pontozza, nem a kört)
+                score = 6 if f"Levél {config.MAX_ROUNDS + 1}" in inputs["draft_letter"] else 8
                 return Review(criteria=[CriterionScore(criterion="x", score=score, reasoning="")], summary="", improvements=[])
             return await super().structured(agent=agent, system=system, inputs=inputs, schema=schema, effort=effort)
 
@@ -405,6 +405,7 @@ def test_best_draft_is_kept_and_code_restores_what_the_model_would_not(monkeypat
     result = next(e for e in events if e["type"] == "result")
     assert result["scores"] == [8, 8, 8, 6]
     assert result["final_score"] == 8 and result["reached_target"] is True  # a 6 pontos javító kör nem nyer
+    assert result["best_round_score"] == 8 and result["final_review_skipped"] is False
     assert result["cover_letter_markdown"] == "Levél 1\n"  # az első, ugyanolyan jó változat maradt
     assert DROPPED.strip() in result["cv_markdown"]  # a kód visszaírta
     assert [item["text"] for item in result["restored_items"]] == [DROPPED.strip("- \n")]
@@ -520,3 +521,200 @@ def test_pipeline_drops_invented_phone_even_if_the_model_misses_it():
     result = next(event for event in events if event["type"] == "result")
     assert "999 8877" not in result["cv_markdown"]
     assert "kamu.cim@pelda.hu" not in result["cover_letter_markdown"]
+
+
+# --- a legjobb kör: azonos nyelvnél a pontszám előzi a hiányt, amit a kód úgyis visszaír ----------
+
+def test_round_key_orders_by_language():
+    from hired.orchestrator import _round_key
+
+    # Azonos nyelv: a 9 pontos, egy hiányzó sorú kör nyer (a sort a kód a végén visszaírja) …
+    assert _round_key(1, 0, 9, True) < _round_key(0, 0, 7, True)
+    # … de a levél teendője továbbra is mindent megelőz, és azonos pontnál a kevesebb hiány nyer.
+    assert _round_key(0, 0, 7, True) < _round_key(0, 1, 9, True)
+    assert _round_key(0, 0, 8, True) < _round_key(2, 0, 8, True)
+    # Fordítás (nincs visszaírás): marad a régi sorrend, a hiány az első.
+    assert _round_key(0, 0, 7, False) < _round_key(1, 0, 9, False)
+
+
+def test_same_language_keeps_the_better_round_and_restores_its_missing_line(monkeypatch):
+    import asyncio
+
+    from hired import orchestrator
+    from hired.mock_llm import MockLLM
+    from hired.models import CriterionScore, Draft as D, FactCheck, Review
+
+    monkeypatch.setattr(config, "MOCK_DELAY", 0)
+    rounds = 0
+
+    class FirstIsBest(MockLLM):
+        async def structured(self, *, agent, system, inputs, schema, effort="medium"):
+            nonlocal rounds
+            if agent == "writer":  # az 1. kör elhagy egy sort, de jobb; a többi hiánytalan, de gyengébb
+                rounds += 1
+                cv = CONDENSED.replace(DROPPED, "") if rounds == 1 else CONDENSED
+                return D(cv_markdown=cv, cover_letter_markdown=f"Levél {rounds}\n", change_notes="")
+            if agent == "fact_checker":
+                return FactCheck(unsupported=[], cleaned_cv_markdown="", cleaned_cover_letter_markdown="")
+            if agent == "critic":
+                score = 9 if "Levél 1" in inputs["draft_letter"] else 7
+                return Review(criteria=[CriterionScore(criterion="x", score=score, reasoning="")], summary="", improvements=[])
+            return await super().structured(agent=agent, system=system, inputs=inputs, schema=schema, effort=effort)
+
+    posting = (  # magyar hirdetés (a mock elemző a magyar jelekből dönt a nyelvről)
+        "# Matematika tanár\nGimnázium – Vác\n\n## Feladatok\n- Matematika tanítása és osztályfőnöki feladatok ellátása\n"
+        "- Felzárkóztatás és tehetséggondozás, valamint a diákok érettségire való felkészítése\n\n## Elvárások\n"
+        "- Matematika szakos tanári diploma\n- Tapasztalat a felzárkóztatásban és az érettségire felkészítésben\n"
+    )
+
+    async def go():
+        run = orchestrator.Run()
+        orchestrator.start(run, orchestrator.apply(run, FirstIsBest(), cv_text=TEACHER_CV, projects="", posting_text=posting))
+        return [event async for event in run.stream()]
+
+    result = next(e for e in asyncio.run(go()) if e["type"] == "result")
+    assert result["scores"] == [9, 7, 7]
+    assert result["cover_letter_markdown"] == "Levél 1\n"  # régen a hiánytalan, 7 pontos 2. kör nyert volna
+    assert DROPPED.strip() in result["cv_markdown"]  # a hiányzó sort a kód visszaírta
+    assert result["best_round_score"] == 9 and result["final_score"] == 9
+
+
+# --- fordítás: a nyelvfüggetlen elemek (számok, elérhetőségek, technológianevek) ------------------
+
+HU_CV = """\
+# Kiss Anna
+
+Budapest · kiss.anna@example.com · +36 30 123 4567 · github.com/kissanna-demo
+
+## Tapasztalat
+
+### Backend fejlesztő – Példa Kft. (2021.09–2024.06)
+- Python és Django alapú belső rendszer fejlesztése, valamint karbantartása, kb. 1 500 felhasználónak
+- PostgreSQL adatbázis optimalizálása: a lekérdezések ideje 40%-kal csökkent
+
+## Hobbi
+- Kosárlabda hétvégente
+"""
+EN_CV = """\
+# Anna Kiss
+
+Budapest · kiss.anna@example.com · +36 30 123 4567 · github.com/kissanna-demo
+
+## Experience
+
+### Backend Developer – Példa Kft. (Sep 2021 – Jun 2024)
+- Developed and maintained an internal system with Python and Django for about 1,500 users
+- Optimised the PostgreSQL database: query times dropped by 40%
+"""
+EN_LOSSY = (
+    EN_CV.replace(" · github.com/kissanna-demo", "")
+    .replace("- Optimised the PostgreSQL database: query times dropped by 40%\n", "")
+    .replace("with Python and Django", "with Django")
+)
+HU_DB_LINE = "PostgreSQL adatbázis optimalizálása: a lekérdezések ideje 40%-kal csökkent"
+
+
+def test_numbers_ignore_notation_dates_and_contacts():
+    from hired.agents.fact_checker import numbers
+
+    assert numbers("kb. 1 500 felhasználó, 1,5 év") == numbers("about 1,500 users, 1.5 years") == {"1500", "1", "5"}
+    assert numbers("(2021.09–2024.06) · 2021. 09. 15. · 09/2021") == {"2021", "2024"}
+    assert numbers("+36 30 123 4567 · anna2021@example.com · github.com/anna/42") == set()
+
+
+def test_translation_keeps_language_independent_elements():
+    from hired.agents.fact_checker import dropped_in_translation
+    from hired.models import RemovedItem
+
+    assert dropped_in_translation(HU_CV, EN_CV, []) == []  # hiánytalan fordítás (a hobbi nem nyelvfüggetlen)
+    missing = {item.text: item.reason for item in dropped_in_translation(HU_CV, EN_LOSSY, [])}
+    contact_line = "Budapest · kiss.anna@example.com · +36 30 123 4567 · github.com/kissanna-demo"
+    python_line = "Python és Django alapú belső rendszer fejlesztése, valamint karbantartása, kb. 1 500 felhasználónak"
+    assert set(missing) == {contact_line, python_line, HU_DB_LINE}
+    assert "github.com/kissanna-demo" in missing[contact_line] and "Python" in missing[python_line]
+    assert "40" in missing[HU_DB_LINE] and "PostgreSQL" in missing[HU_DB_LINE]
+    # Az író indoklással kihagyhatja, ami nem kapcsolódik a hirdetéshez.
+    accepted = [RemovedItem(text=HU_DB_LINE, reason="nem kapcsolódik")]
+    assert HU_DB_LINE not in {item.text for item in dropped_in_translation(HU_CV, EN_LOSSY, accepted)}
+
+
+def test_translation_flags_missing_elements_for_the_writer_but_never_writes_back(monkeypatch):
+    """Fordításnál a kód nem ír vissza eredeti nyelvű sort: a hiányt az író kapja meg (must_restore),
+    és ha a végén is hiányzik, a felület „még hiányzik”-ként mutatja."""
+    import asyncio
+
+    from hired import orchestrator
+    from hired.mock_llm import MockLLM
+    from hired.models import CriterionScore, Draft as D, FactCheck, Review
+
+    monkeypatch.setattr(config, "MOCK_DELAY", 0)
+    writer_inputs: list[dict] = []
+
+    class Translates(MockLLM):
+        async def structured(self, *, agent, system, inputs, schema, effort="medium"):
+            if agent == "writer":  # minden körben kihagyja ugyanazokat az adatokat
+                writer_inputs.append(inputs)
+                return D(cv_markdown=EN_LOSSY, cover_letter_markdown="Dear team,\n", change_notes="")
+            if agent == "fact_checker":
+                return FactCheck(unsupported=[], cleaned_cv_markdown="", cleaned_cover_letter_markdown="")
+            if agent == "critic":
+                return Review(criteria=[CriterionScore(criterion="x", score=9, reasoning="")], summary="", improvements=[])
+            return await super().structured(agent=agent, system=system, inputs=inputs, schema=schema, effort=effort)
+
+    posting = (
+        "# Backend Developer\nExample Ltd – Budapest\n\n## Requirements\n"
+        "- Experience with Python and Django\n- Experience with PostgreSQL\n"
+    )
+
+    async def go():
+        run = orchestrator.Run()
+        orchestrator.start(run, orchestrator.apply(run, Translates(), cv_text=HU_CV, projects="", posting_text=posting))
+        return [event async for event in run.stream()]
+
+    events = asyncio.run(go())
+    assert next(e for e in events if e["type"] == "analysis")["analysis"]["language"] == "en"
+    first_check = next(e for e in events if e["type"] == "factcheck")
+    assert HU_DB_LINE in {item["text"] for item in first_check["wrongly_removed"]}
+    assert HU_DB_LINE in writer_inputs[1]["must_restore"]  # a 2. körben az író megkapta
+    result = next(e for e in events if e["type"] == "result")
+    assert HU_DB_LINE in {item["text"] for item in result["still_missing"]}
+    assert result["restored_items"] == [] and not any(e["type"] == "auto_restored" for e in events)
+    assert "optimalizálása" not in result["cv_markdown"]  # eredeti nyelvű sor nem került vissza
+
+
+def test_invented_numbers_are_caught_by_code():
+    from datetime import date
+
+    from hired.agents.fact_checker import invented_number_claims
+
+    source = "# Kiss Anna\n- 2021–2024: Python-fejlesztés 1 500 felhasználónak\n"
+    draft = Draft(
+        cv_markdown="- Python development for 1,500 users (2021–2024)\n- Cut response times by 35% for 120 clients\n"
+        "- 3 years of Python experience\n- 3+ years in backend\n",
+        cover_letter_markdown=f"Budapest, {date.today().year}\n\nI improved uptime to 99.9%.\n",
+        change_notes="",
+    )
+    claims = invented_number_claims(draft, source)
+    assert [(claim.where, claim.text) for claim in claims] == [
+        ("cv", "Cut response times by 35% for 120 clients"),
+        ("level", "I improved uptime to 99.9%."),
+    ]
+    assert "35, 120" in claims[0].reason
+
+
+def test_invented_number_in_letter_drops_only_its_sentence():
+    """A levélben egy bekezdés egy sor: a kitalált szám miatt csak az a mondat mehet ki, a bekezdés
+    igaz mondatai maradnak (a dátum pontjai nem mondathatárok)."""
+    from hired.orchestrator import _code_guard
+
+    cv_text = "# Kiss Anna\n## Tapasztalat\n- Ügyfélszolgálat, Alfa Kft. (2021. 09. 15. – 2024)\n- Napi 60 hívás\n"
+    draft = Draft(
+        cv_markdown=cv_text,
+        cover_letter_markdown="Dear Hiring Manager,\n\nSince 2021. 09. 15. I have handled 60 calls a day. "
+        "I served more than 1200 clients a month. I enjoy a fast pace.\n\nKind regards,\nKiss Anna\n",
+        change_notes="",
+    )
+    removed = _code_guard(draft, cv_text, "", ANALYSIS, TABLE)
+    assert [(claim.where, claim.text) for claim in removed] == [("level", "I served more than 1200 clients a month.")]
+    assert "Since 2021. 09. 15. I have handled 60 calls a day. I enjoy a fast pace.\n" in draft.cover_letter_markdown
+    assert "1200" not in draft.cover_letter_markdown

@@ -12,9 +12,10 @@ Két réteg:
 from __future__ import annotations
 
 import re
+from datetime import date
 
 from ..llm import LLM
-from ..mock_llm import TECH
+from ..mock_llm import TECH, tech_in
 from ..models import Claim, Draft, FactCheck, JobAnalysis, MatchTable, RemovedItem
 
 _TECH = {name.lower() for name in TECH} | {
@@ -351,8 +352,7 @@ def silently_dropped(
             text = _LINE_MARKER.sub("", line).replace("**", "").strip()
             missing.append(RemovedItem(text=text, reason="Eltűnt a bemutatkozás az igazított önéletrajzból."))
             continue
-        norm = _norm(line)
-        if norm in excused or any(norm in item or item in norm for item in excused if len(item) >= 8):
+        if _excused(line, excused):
             continue
         stems = [stem for stem in _stems_of(line) if not _YEAR.match(stem)]  # évszám elhagyható
         if len(stems) < 3:
@@ -367,6 +367,71 @@ def silently_dropped(
             text = _LINE_MARKER.sub("", line).replace("**", "").strip()
             missing.append(
                 RemovedItem(text=text, reason="Kimaradt az igazított önéletrajzból, és nem volt jelezve kihagyásként.")
+            )
+    return missing
+
+
+def _excused(line: str, excused: set[str]) -> bool:
+    """A sor az író elfogadott (a hirdetéshez nem kapcsolódó) kihagyásai között van-e."""
+    norm = _norm(line)
+    return norm in excused or any(norm in item or item in norm for item in excused if len(item) >= 8)
+
+
+# --- fordítás: nyelvfüggetlen elemek ---------------------------------------------------------------
+# Más nyelvű hirdetésnél az író lefordítja az önéletrajzot, ezért a szavak nem vethetők össze
+# (silently_dropped). A számok, az évszámok, az elérhetőségek és a technológianevek viszont a
+# fordításban is ugyanazok: ezeket a kód fordításnál is visszakeresi.
+
+# Dátum hónappal, nappal („2021.09.”, „2021. 09. 15.”, „09/2021”): csak az évszám számít, mert a
+# fordítás a hónapot szóval is írhatja („September 2021”).
+_DATE = re.compile(
+    r"(?<!\d)((?:19|20)\d\d)(?:\s?[./-]\s?\d{1,2}(?!\d)){1,2}\.?|(?<!\d)\d{1,2}\s?[./-]\s?((?:19|20)\d\d)(?!\d)"
+)
+# Ezres tagolás („1 500”, „1,500”, „1.500”): egy szám, hogy a nyelvek írásmódja ne számítson.
+_THOUSANDS = re.compile(r"(?<!\d)\d{1,3}(?:[  .,]\d{3})+(?!\d)")
+
+
+def numbers(text: str) -> set[str]:
+    """A szöveg számai és évszámai, elérhetőségek (telefonszám, e-mail, link) nélkül, írásmódtól
+    függetlenül („1 500” = „1,500” = „1500”; „1,5” = „1.5”)."""
+    chars = list(text)
+    for _, start, end in _contact_spans(text):
+        chars[start:end] = " " * (end - start)
+    text = _DATE.sub(lambda m: m.group(1) or m.group(2), "".join(chars))
+    text = _THOUSANDS.sub(lambda m: re.sub(r"\D", "", m.group()), text)
+    return {str(int(number)) for number in re.findall(r"\d+", text)}
+
+
+def dropped_in_translation(cv_text: str, tailored_cv: str, accepted: list[RemovedItem]) -> list[RemovedItem]:
+    """Fordításnál: az eredeti önéletrajz azon sorai, amelyeknek egy nyelvfüggetlen eleme (szám,
+    évszám, e-mail-cím, telefonszám, link, technológianév) hiányzik az igazított CV-ből, és a sor
+    nincs az elfogadott kihagyások között. A bemutatkozást az író szabadon újraírhatja (mint
+    azonos nyelvnél). Ezeket a sorokat a kód nem írja vissza (eredeti nyelvűek lennének): az író a
+    következő körben lefordítva teszi vissza, a végén a felület „még hiányzik”-ként mutatja."""
+    have_numbers = numbers(tailored_cv)
+    have_contacts = {_contact_key(kind, token) for kind, token in contacts(tailored_cv)}
+    have_tech = set(tech_in(tailored_cv))
+    excused = {_norm(item.text) for item in accepted}
+    summary_kept = has_summary(tailored_cv)
+    missing: list[RemovedItem] = []
+    heading = ""
+    for line in cv_text.splitlines():
+        if not line.strip():
+            continue
+        if line.lstrip().startswith("#"):
+            heading = line.strip("# ").strip()
+            continue
+        if (summary_kept and _SUMMARY_SECTION.search(heading)) or _excused(line, excused):
+            continue
+        lost = [token for kind, token in contacts(line) if _contact_key(kind, token) not in have_contacts]
+        lost += sorted(numbers(line) - have_numbers, key=int)
+        lost += [name for name in tech_in(line) if name not in have_tech]
+        if lost:
+            missing.append(
+                RemovedItem(
+                    text=_LINE_MARKER.sub("", line).replace("**", "").strip(),
+                    reason=f"A fordításból kimaradt belőle: {', '.join(lost)}.",
+                )
             )
     return missing
 
@@ -520,6 +585,39 @@ def invented_contacts(text: str, source: str) -> list[str]:
     """Az eredetiben nem szereplő elérhetőségek a szövegben (eredeti alakjukban)."""
     known = {_contact_key(kind, token) for kind, token in contacts(source)}
     return list(dict.fromkeys(token for kind, token in contacts(text) if _contact_key(kind, token) not in known))
+
+
+# --- kódszintű őr: kitalált szám ------------------------------------------------------------
+# Az elérhetőséget a fenti őr nézi; a tervezetben megjelenő új számot („40%-kal gyorsabb”, „150
+# felhasználó”) eddig csak a tényellenőr modellje. Nyelvtől függetlenül működik, fordításnál is.
+# shortcut: az egyjegyű számokat és az időtartamokat („8 év”, „10+ years”) nem nézi, mert az író a
+# dátumokból jogosan kiszámolhatja őket; ezeket a tényellenőr modellje nézi. Ha ebből gond lesz, az
+# időtartamot a dátumokból kellene visszaszámolni.
+_DURATION = re.compile(r"(?<!\d)\d+\+?\s*(?:év|year|yrs|hónap|month)", re.I)
+# Mondathatár a levélben: csak nagybetű előtt, így a dátum („2021. 09. 15.”) nem esik szét.
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?…])\s+(?=[A-ZÁÉÍÓÖŐÚÜŰ„\"(])")
+
+
+def invented_number_claims(draft: Draft, source: str) -> list[Claim]:
+    """A tervezet azon részei, amelyekben az eredetiben (önéletrajz, projektek, saját levél, hirdetés)
+    nem szereplő, legalább kétjegyű szám áll: az önéletrajzban a sor, a levélben a mondat (ott egy
+    bekezdés egy sor, és egy szám miatt nem eshet ki az egész). Az idei év nem számít."""
+    known = numbers(source) | {str(date.today().year)}
+    claims: list[Claim] = []
+    for where, text in (("cv", draft.cv_markdown), ("level", draft.cover_letter_markdown)):
+        for line in text.splitlines():
+            for part in _SENTENCE_BREAK.split(line) if where == "level" else [line]:
+                new = sorted((n for n in numbers(_DURATION.sub(" ", part)) - known if len(n) >= 2), key=int)
+                if not new:
+                    continue
+                claims.append(
+                    Claim(
+                        text=_LINE_MARKER.sub("", part).strip(),
+                        where=where,  # type: ignore[arg-type]
+                        reason=f"Az eredetiben nem szereplő szám ({', '.join(new)}) – a kód törölte.",
+                    )
+                )
+    return claims
 
 
 _LEFTOVER = re.compile(r"^[\s\-*•#]*[\w .()-]{0,30}:?\s*$", re.UNICODE)

@@ -176,3 +176,60 @@ def test_final_check_times_out_instead_of_hanging(monkeypatch):
     assert events[-1]["type"] == "run_done"
     assert _one(events, "final_check")["skipped"] is True
     assert _one(events, "result")["cv_markdown"].strip()
+
+
+def test_final_score_is_for_the_final_material():
+    """A végső pontszám a végleges anyagra szól: a nyelvi ellenőr és a záró őr UTÁN egy kritikushívás
+    pontozza (a körök kritikusa a tényellenőrzés előtti tervezetet pontozta)."""
+
+    class Recording(MockLLM):
+        critic_inputs: list[dict] = []
+
+        async def structured(self, *, agent, system, inputs, schema, effort="medium"):
+            if agent == "critic":
+                self.critic_inputs.append(inputs)
+            return await super().structured(agent=agent, system=system, inputs=inputs, schema=schema, effort=effort)
+
+    llm = Recording()
+    events = _run(lambda run: orchestrator.apply(
+        run, llm, cv_text=_cv("cv_palyakezdo.md"), projects="", posting_text=saved_posting("4000000001"), plant=True,
+    ))
+    assert events[-1]["type"] == "run_done", events[-1]
+    types = [event["type"] for event in events]
+    assert types.index("proofread") < types.index("final_review") < types.index("result")
+    final, result = _one(events, "final_review"), _one(events, "result")
+    assert final["skipped"] is False and final["review"]["criteria"]
+    assert result["final_score"] == final["overall"] and result["final_review_skipped"] is False
+    assert result["best_round_score"] == final["best_round"] and result["best_round_score"] in result["scores"]
+    assert len(result["scores"]) == len([e for e in events if e["type"] == "review"])  # a körök kártyái maradnak
+    # Az utolsó kritikushívás a végleges anyagot kapta, nem egy kör tervezetét.
+    assert llm.critic_inputs[-1]["draft_cv"] == result["cv_markdown"]
+    assert llm.critic_inputs[-1]["draft_letter"] == result["cover_letter_markdown"]
+
+
+@pytest.mark.parametrize("failure", ["stall", "error"])
+def test_final_score_falls_back_to_the_best_round(monkeypatch, failure):
+    """Ha a végső pontozás nem válaszol időben vagy hibázik, a legjobb kör pontszáma marad, és a
+    felület ezt kapja meg (skipped); a kész anyag nem vész el."""
+    monkeypatch.setattr(config, "FINAL_CHECK_TIMEOUT", 0.2)
+
+    class FailsAtTheEnd(MockLLM):
+        proofread = False
+
+        async def structured(self, *, agent, system, inputs, schema, effort="medium"):
+            self.proofread = self.proofread or agent == "proofreader"
+            if agent == "critic" and self.proofread:
+                if failure == "stall":
+                    await asyncio.sleep(30)
+                raise RuntimeError("bumm")
+            return await super().structured(agent=agent, system=system, inputs=inputs, schema=schema, effort=effort)
+
+    events = _run(lambda run: orchestrator.apply(
+        run, FailsAtTheEnd(), cv_text=_cv("cv_palyakezdo.md"), projects="", posting_text=saved_posting("4000000001"),
+    ))
+    assert events[-1]["type"] == "run_done", events[-1]
+    final, result = _one(events, "final_review"), _one(events, "result")
+    assert final["skipped"] is True and final["review"] is None
+    assert result["final_review_skipped"] is True
+    assert result["final_score"] == result["best_round_score"] == final["overall"] == max(result["scores"])
+    assert result["cv_markdown"].strip()

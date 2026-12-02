@@ -205,7 +205,9 @@ def test_pipeline_runs_the_proofreader_on_every_final_result():
     events = _run(MockLLM())
     assert events[-1]["type"] == "run_done", events[-1]
     agents = [event["agent"] for event in events if event["type"] == "agent_start"]
-    assert agents[-1] == "proofreader"  # a nyelvi ellenőr az utolsó lépés, a záró tényellenőrzés után
+    # A nyelvi ellenőr az utolsó lépés, ami az anyagot módosítja (a záró tényellenőrzés után); utána
+    # már csak a kritikus pontozza a végleges anyagot.
+    assert agents[-2:] == ["proofreader", "critic"]
     proof = next(event for event in events if event["type"] == "proofread")
     assert {"applied", "rejected", "warnings", "skipped", "removed"} <= proof.keys()
 

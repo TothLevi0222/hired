@@ -1,5 +1,7 @@
 # HIRED – tervdokumentum
 
+> Ez a dokumentum a november 24-i, leadott állapotot írja le. A jelenlegi működés a [README](README.md)-ben és a [docs/MUKODES_JEGYZET.md](docs/MUKODES_JEGYZET.md)-ben van.
+
 **H**opefully **I**'ll **R**eally be **E**mploye**D** – többügynökös jelentkezés-asszisztens álláskeresőknek
 
 Záróprojekt · tervdokumentum · 2026. november

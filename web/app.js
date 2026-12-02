@@ -565,6 +565,23 @@ function showReview(event) {
   showRunScore(event.overall, event.target);
 }
 
+// Végső pontozás a végleges anyagon (a záró ellenőrzés, a visszaírás és a nyelvi ellenőr után): a
+// pontszámkör ezt mutatja, a körök kártyái maradnak, az utolsó kártyára egy sor kerül róla.
+function showFinalReview(event) {
+  showRunScore(event.overall, event.target);
+  $("run-rounds").textContent += event.skipped
+    ? ` · végső pontozás kimaradt, a legjobb kör: ${event.overall}`
+    : ` · végleges anyag: ${event.overall}`;
+  const cards = document.querySelectorAll(".round");
+  if (!cards.length) return;
+  const block = stage(cards[cards.length - 1].id.replace("round-", ""), "critic");
+  if (event.skipped) {
+    block.append(el("div", "restore", `A végső pontozás kimaradt (a modell nem válaszolt időben, vagy hibázott): a legjobb kör pontszáma (${event.overall}/10) maradt.`));
+    return;
+  }
+  block.append(el("div", "note", `Végső pontozás a végleges anyagon: ${event.overall}/10. ${event.review.summary}`));
+}
+
 // --- kész anyag -----------------------------------------------------------
 
 function showResult(event) {
@@ -626,12 +643,18 @@ function showResult(event) {
   }
   $("gaps-count").textContent = event.gaps.length ? String(event.gaps.length) : "";
 
-  // A megtartott változat a legjobb kör eredménye, nem feltétlenül az utolsóé.
-  const final = event.final_score ?? event.scores[event.scores.length - 1];
-  const kept = final !== event.scores[event.scores.length - 1] ? ` · a legjobb (${final} pontos) változat maradt` : "";
+  // A megtartott változat a legjobb kör eredménye, nem feltétlenül az utolsóé. A végső pontszám a
+  // végleges anyagra szól; ha a végső pontozás kimaradt, a legjobb kör pontszáma.
+  const last = event.scores[event.scores.length - 1];
+  const best = event.best_round_score ?? event.final_score ?? last;
+  const final = event.final_score ?? best;
+  const kept = best !== last ? ` · a legjobb (${best} pontos) kör változata maradt` : "";
+  const finalText = event.final_review_skipped
+    ? ` · a végső pontozás kimaradt, a legjobb kör pontszáma: ${final}`
+    : ` · végleges anyag: ${final}/10`;
   $("round-label").textContent = event.reached_target
-    ? `Kész: ${event.scores.join(" → ")} (elérte a ${event.target}-at)${kept}`
-    : `Kész: ${event.scores.join(" → ")} (a ${event.target} pontot nem érte el a megengedett körökben)${kept}`;
+    ? `Kész: ${event.scores.join(" → ")}${kept}${finalText} (elérte a ${event.target}-at)`
+    : `Kész: ${event.scores.join(" → ")}${kept}${finalText} (a ${event.target} pontot nem érte el)`;
   $("round-label").classList.add("done");
   reveal(card);
 }
@@ -724,6 +747,7 @@ const HANDLERS = {
   },
   proofread: showProofread,
   review: showReview,
+  final_review: showFinalReview,
   result: showResult,
   keyword: (e) => {
     $("web-keyword").value = e.keyword;

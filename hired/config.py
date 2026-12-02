@@ -14,11 +14,15 @@ DATA_DIR = ROOT / "data" / "demo"
 WEB_DIR = ROOT / "web"
 
 MODEL = os.getenv("HIRED_MODEL", "claude-opus-5-5")
+# Claude-módban (ANTHROPIC_API_KEY) gyors modell a mellékes lépésekre (effort="low"), ugyanúgy, mint
+# api módban a HIRED_API_MODEL_FAST. Üresen: minden ügynök a HIRED_MODEL-t használja.
+MODEL_FAST = os.getenv("HIRED_MODEL_FAST", "").strip()
 MAX_ROUNDS = int(os.getenv("HIRED_MAX_ROUNDS", "3"))
 TARGET_SCORE = int(os.getenv("HIRED_TARGET_SCORE", "8"))
 # A záró tényellenőrzésre legfeljebb ennyit várunk (mp). Az anyagot a körben már ellenőriztük:
 # ha a modell (pl. egy beragadt OmniRoute-szolgáltató) nem válaszol, a kódszintű őr még lefut,
-# és a körben ellenőrzött változat marad – a futás nem áll percekig a végén.
+# és a körben ellenőrzött változat marad – a futás nem áll percekig a végén. Ugyanennyit várunk a
+# végső pontozásra (kritikus a végleges anyagon); ha az kimarad, a legjobb kör pontszáma marad.
 FINAL_CHECK_TIMEOUT = float(os.getenv("HIRED_FINAL_CHECK_TIMEOUT", "120"))
 # A nyelvi ellenőrre (helyesírás, nyelvtan, fordítás) legfeljebb ennyit várunk (mp); utána csak a
 # szabályalapú javítások futnak le.

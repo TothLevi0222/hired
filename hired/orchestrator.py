@@ -273,6 +273,8 @@ def _replace_claims(text: str, claims: list[Claim], *, whole_sentences: bool = F
             continue
         tidy = re.sub(r"[ \t]{2,}", " ", line).rstrip()
         tidy = re.sub(r"[ \t]+([,.;:!?])", r"\1", tidy)
+        if not line[:1].isspace():
+            tidy = tidy.lstrip()  # a sor eleji mondat törlése után ne maradjon szóköz az elején
         if line.strip() and not _normalize(tidy):
             continue  # a törlés után üresen maradt felsorolásjel vagy címsor
         lines.append(tidy if line.strip() else line)
@@ -357,7 +359,8 @@ def _tidy_blank_lines(draft: Draft) -> None:
 def _code_guard(draft: Draft, cv_text: str, projects: str, analysis, table, posting: str = "") -> list[Claim]:
     """Kódszintű őrök, a modelltől függetlenül (akkor is, ha átsiklott rajta, vagy nem is válaszolt):
     - kitalált elérhetőség (telefonszám, e-mail, link) nem maradhat az anyagban;
-    - ami egy hiányzó követelményt „lefedne”, kimegy.
+    - ami egy hiányzó követelményt „lefedne”, kimegy;
+    - az eredetiben nem szereplő (legalább kétjegyű) számot tartalmazó sor kimegy.
     Visszaadja a törölt állításokat."""
     source = "\n".join((cv_text, projects, posting))
     invented: list[Claim] = []
@@ -370,6 +373,16 @@ def _code_guard(draft: Draft, cv_text: str, projects: str, analysis, table, post
                 for token in tokens
             ]
     leaks = fact_checker.missing_requirement_claims(draft, analysis, table, cv_text, projects)
+    flagged = {(claim.where, claim.text) for claim in leaks}
+    number_claims = [
+        claim for claim in fact_checker.invented_number_claims(draft, source) if (claim.where, claim.text) not in flagged
+    ]
+    # A levélben a kitalált számot tartalmazó mondat megy ki, nem a bekezdés (lásd invented_number_claims).
+    letter_numbers = [claim for claim in number_claims if claim.where == "level"]
+    if letter_numbers:
+        draft.cover_letter_markdown = _replace_claims(draft.cover_letter_markdown, letter_numbers)
+    leaks += [claim for claim in number_claims if claim.where == "cv"]
+    invented += letter_numbers
     if leaks:
         draft.cv_markdown = _drop_lines(draft.cv_markdown, [c.text for c in leaks if c.where == "cv"])
         draft.cover_letter_markdown = _drop_lines(
@@ -410,6 +423,19 @@ _INVISIBLE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
 
 def strip_hidden(text: str) -> str:
     return _INVISIBLE.sub("", _HIDDEN_COMMENT.sub("", text))
+
+
+def _round_key(missing: int, letter_todo: int, overall: int, same_language: bool) -> tuple[int, ...]:
+    """A legjobb kör kiválasztásának kulcsa (a kisebb a jobb).
+
+    Azonos nyelvnél a hiányzó eredeti sorokat a kód a végén úgyis visszaírja, ezért ott a levél
+    teendői és a pontszám előzik a hiányt. Fordításnál nincs visszaírás: ott elsősorban az számít,
+    hogy minél kevesebb kapcsolódó elem hiányozzon (valós eset: a javító körben a modell 8-ról 6
+    pontra rontott, és a hiányzó sorokat sem tette vissza).
+    """
+    if same_language:
+        return (letter_todo, -overall, missing)
+    return (missing + letter_todo, -overall)
 
 
 async def apply(
@@ -458,7 +484,10 @@ async def apply(
     scores: list[int] = []
     must_restore: list[RemovedItem] = []
     letter_todo: list[str] = []  # a levél teendői: túl rövid, vagy a saját levél gondolata kimaradt
-    best: tuple[tuple[int, int], Draft, list[RemovedItem], int, list[str], bool] | None = None
+    best: tuple[tuple[int, ...], Draft, list[RemovedItem], int, list[str], bool] | None = None
+    # Más nyelvű hirdetésnél (fordítás) a sorok szavanként nem vethetők össze, és eredeti nyelvű sort
+    # sem írhatunk vissza: ott a nyelvfüggetlen elemeket keressük vissza (lásd lent).
+    same_language = fact_checker.text_language(cv_text) == analysis.language
     # A hossz-ellenőrzés a valódi modellnek szól; a mock író szándékosan rövid sablonlevelet ír.
     # (Demóbiztosítéknál – FallbackLLM – körönként derül ki, hogy az írót a mock helyettesítette-e.)
     check_length = getattr(llm, "mode", "") != "mock"
@@ -502,7 +531,8 @@ async def apply(
         await run.emit("agent_start", agent="critic", round=round_number, detail="Toborzói pontozás")
         # A kritikus a tényellenőrzés előtti változat másolatát pontozza, így a két hívás egyszerre fut
         # (körönként egy modellhívásnyi idő). A törölt állítások a következő körben a removed listából
-        # jutnak el az íróhoz, a végleges anyagot pedig a záró ellenőrzés még egyszer átnézi.
+        # jutnak el az íróhoz, a végleges anyagot pedig a záró ellenőrzés még egyszer átnézi, és a
+        # kritikus a végén még egyszer pontozza (végső pontszám).
         critic_task = asyncio.create_task(
             critic.review(llm, analysis=analysis, draft=draft.model_copy(deep=True), round_number=round_number)
         )
@@ -518,15 +548,16 @@ async def apply(
             draft.removed_items, verdict.wrongly_removed, cv_text, evidence
         )
         # Kódszintű ellenőrzés: az eredeti minden sora vagy benne van az igazított CV-ben, vagy
-        # indoklással szerepel a kihagyások között. (Fordításnál – más nyelvű hirdetés – a szavak
-        # nem vethetők össze; ott a tényellenőr wrongly_removed listája marad a védelem.)
-        if fact_checker.text_language(cv_text) == analysis.language:
-            known = {fact_checker._norm(item.text) for item in must_restore}
-            must_restore += [
-                item
-                for item in fact_checker.silently_dropped(cv_text, draft.cv_markdown, draft.removed_items)
-                if fact_checker._norm(item.text) not in known
-            ]
+        # indoklással szerepel a kihagyások között. Fordításnál (más nyelvű hirdetés) a szavak nem
+        # vethetők össze: ott a sor nyelvfüggetlen elemeit (számok, évszámok, elérhetőségek,
+        # technológianevek) keressük vissza, és a hiányt az író a következő körben pótolja.
+        dropped = fact_checker.silently_dropped if same_language else fact_checker.dropped_in_translation
+        known = {fact_checker._norm(item.text) for item in must_restore}
+        must_restore += [
+            item
+            for item in dropped(cv_text, draft.cv_markdown, draft.removed_items)
+            if fact_checker._norm(item.text) not in known
+        ]
         round_check_length = check_length and "writer" not in getattr(llm, "backup_agents", ())
         letter_todo = fact_checker.letter_issues(
             own_letter_check, draft.cover_letter_markdown, check_length=round_check_length
@@ -565,10 +596,8 @@ async def apply(
             review=last_review.model_dump(),
         )
 
-        # A legjobb változatot tartjuk meg, nem az utolsót: elsősorban az számít, hogy minél kevesebb
-        # kapcsolódó eredeti elem hiányozzon, másodsorban a pontszám. (Valós eset: a javító körben a
-        # modell 8-ról 6 pontra rontott, és a hiányzó sorokat sem tette vissza.)
-        key = (len(must_restore) + len(letter_todo), -overall)
+        # A legjobb változatot tartjuk meg, nem az utolsót (a sorrendet lásd: _round_key).
+        key = _round_key(len(must_restore), len(letter_todo), overall, same_language)
         if best is None or key < best[0]:
             best = (key, draft.model_copy(deep=True), list(must_restore), overall, list(letter_todo), round_check_length)
 
@@ -577,7 +606,7 @@ async def apply(
             break
 
     assert best is not None
-    _, draft, must_restore, final_score, letter_todo, best_check_length = best
+    _, draft, must_restore, best_score, letter_todo, best_check_length = best
     # Záró ellenőrzés a végleges anyagon: egy független, második átnézés, mert az író az utolsó
     # körben átfogalmazva is visszacsempészhet egy korábban törölt állítást.
     await run.emit("agent_start", agent="fact_checker", detail="Záró ellenőrzés a végleges anyagon")
@@ -609,7 +638,7 @@ async def apply(
     # származnak, ezért nem lehetnek hamisak. Fordításnál (más nyelvű hirdetés) nem írunk vissza
     # eredeti nyelvű sort – ott a hiány a felületen „még hiányzik”-ként látszik.
     restored: list[RemovedItem] = []
-    if must_restore and fact_checker.text_language(cv_text) == analysis.language:
+    if must_restore and same_language:
         draft.cv_markdown = fact_checker.restore_lines(draft.cv_markdown, cv_text, must_restore)
         restored, must_restore = must_restore, []
         await run.emit("auto_restored", items=[item.model_dump() for item in restored])
@@ -639,6 +668,30 @@ async def apply(
         removed=[claim.model_dump() for claim in guarded],
     )
 
+    # Végső pontozás a végleges anyagon: a körök kritikusa a tényellenőrzés előtti tervezetet
+    # pontozta, azóta a tényellenőr törölhetett, a kód visszaírhatott, a nyelvi ellenőr javíthatott.
+    # Ha a modell nem válaszol időben vagy hibázik, a legjobb kör pontszáma marad.
+    await run.emit("agent_start", agent="critic", detail="Végső pontozás a végleges anyagon")
+    final_score, final_review = best_score, None
+    try:
+        final_review = await asyncio.wait_for(
+            critic.review(llm, analysis=analysis, draft=draft, round_number=len(scores)),
+            timeout=config.FINAL_CHECK_TIMEOUT,
+        )
+        final_score = critic.overall_score(final_review)
+        detail = f"Végleges anyag: {final_score}/10"
+    except Exception:  # időtúllépés, modellhiba: a kész anyag nem veszhet el egy pontszám miatt
+        detail = f"A végső pontozás kimaradt – a legjobb kör pontszáma maradt ({best_score}/10)"
+    await run.emit("agent_done", agent="critic", detail=detail)
+    await run.emit(
+        "final_review",
+        overall=final_score,
+        best_round=best_score,
+        target=config.TARGET_SCORE,
+        skipped=final_review is None,
+        review=final_review.model_dump() if final_review else None,
+    )
+
     requirement_text = {req.id: req for req in analysis.requirements}
     gaps = [
         {
@@ -656,7 +709,9 @@ async def apply(
         cover_letter_markdown=draft.cover_letter_markdown,
         gaps=gaps,
         scores=scores,
-        final_score=final_score,  # a megtartott (legjobb) változat pontszáma
+        final_score=final_score,  # a végleges anyag pontszáma (ha a végső pontozás kimaradt: a legjobb köré)
+        best_round_score=best_score,  # a megtartott (legjobb) kör pontszáma, a tényellenőrzés előtti tervezetre
+        final_review_skipped=final_review is None,
         reached_target=final_score >= config.TARGET_SCORE,
         target=config.TARGET_SCORE,
         # Ami az eredetiből kimaradt (az író indoklásával), amit a kód írt vissza, és ami a végén

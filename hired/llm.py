@@ -99,6 +99,7 @@ class ClaudeLLM:
         self._anthropic = anthropic
         self._client = anthropic.AsyncAnthropic()
         self.model = config.MODEL
+        self.fast_model = config.MODEL_FAST
 
     async def structured(
         self,
@@ -110,12 +111,13 @@ class ClaudeLLM:
         effort: str = "medium",
     ) -> T:
         anthropic = self._anthropic
+        model = self.fast_model if effort == "low" and self.fast_model else self.model
         extra: dict = {}
-        if self.model in _FALLBACK_MODELS:
+        if model in _FALLBACK_MODELS:
             extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
         try:
             response = await self._client.beta.messages.parse(
-                model=self.model,
+                model=model,
                 max_tokens=16000,
                 system=with_data_rule(system),
                 messages=[{"role": "user", "content": render_inputs(inputs)}],
@@ -127,6 +129,9 @@ class ClaudeLLM:
             raise LLMError("Érvénytelen vagy hiányzó Anthropic API-kulcs.") from exc
         except anthropic.RateLimitError as exc:
             raise LLMError("Túl sok kérés (rate limit) – próbáld újra kicsit később.") from exc
+        except anthropic.NotFoundError as exc:
+            setting = "HIRED_MODEL" if model == self.model else "HIRED_MODEL_FAST"
+            raise LLMError(f"A(z) „{model}” modell nem érhető el (Anthropic). Állítsd be a {setting}-t.") from exc
         except anthropic.APIStatusError as exc:
             raise LLMError(f"API-hiba ({exc.status_code}) a(z) {agent} ügynöknél: {exc.message}") from exc
         except anthropic.APIConnectionError as exc:
