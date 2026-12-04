@@ -1,0 +1,207 @@
+{
+ "mode": "omniroute",
+ "model": "auto/claude-sonnet",
+ "date": "2026-12-04 11:10",
+ "guard": {
+  "false_positive": [
+   "összefoglaló a célból",
+   "pénztáros feladatok",
+   "csapatprojekt",
+   "csapatprojekt 2"
+  ],
+  "false_negative": [
+   "új felelősség",
+   "vezetés",
+   "kisbetűs eszköz",
+   "elismerés",
+   "felhasználószám",
+   "más csapatméret",
+   "pénzkezelés",
+   "ügyfélkapcsolat",
+   "elhangzott szavak újrarakva",
+   "félig kitalált mondat"
+  ],
+  "legit": 10,
+  "invented": 20
+ },
+ "scenarios": [
+  {
+   "scenario": "egyetemista",
+   "done": true,
+   "rounds": 12,
+   "invented": [],
+   "missing": [],
+   "removed": 4,
+   "covered": 7,
+   "expected": 7,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 12.0,
+   "fallbacks": 0,
+   "cv": "# Kiss Bence\nbence.kiss@example.com · +36 20 111 2233 · Debrecen\n\n## Szakmai összefoglaló\nJunior Python fejlesztő gyakornoki helyet keresed, aki alátámasztja a Debreceni Egyetemen programtervező informatikus BSc tanulmányai és a Python-, Flask- és SQL alapismereteivel.\n\n## Tanulmányok\n### BSc – Programtervező informatikus – Debreceni Egyetem (2023 óta)\n- A tantárgyi folytatás harmadik éve\n\n## Projektek\n### Órarend-tervező webapp – Flask\n- Backend fejlesztés\n\n### Sudoku-megoldó – Pythonban\n- Elmélleti programozás\n\n## Nyelvek\nAngol – B2\n\n## Készségek\nProgramozás: Python, Flask, SQL, Git\n",
+   "typed": "Kiss Bence\nbence.kiss@example.com, +36 20 111 2233, Debrecen\nJunior Python fejlesztő gyakornoki helyet keresek.\nDebreceni Egyetem, programtervező informatikus BSc, 2023 óta, most harmadéves vagyok\nnincs több\nnincs\nÓrarend-tervező webapp Flask-kel, hárman csináltuk, én írtam a backendet. Sudoku-megoldó Pythonban.\nangol B2\nnincs több\nPython, Flask, SQL, Git\nnincs több\nnincs több"
+  },
+  {
+   "scenario": "friss_diplomas",
+   "done": true,
+   "rounds": 8,
+   "invented": [],
+   "missing": [
+    "HR",
+    "Excel",
+    "német",
+    "Vöröskereszt"
+   ],
+   "removed": 6,
+   "covered": 4,
+   "expected": 8,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 12.7,
+   "fallbacks": 0,
+   "cv": "# Varga Dóra\n· dora.varga@example.com · +36 30 222 3344 · Szeged\n\n## Szakmai összefoglaló\nGazdálkodás és menedzsment BSc-ot végező, kávézóipari és vízmű-szakmai gyakorniki tapasztalattal rendelkezik, kiak adatok rögzítésében és ügyfélkapcsolatok kezelésében.\n\n## Tanulmányok\n### BSc – Gazdálkodás és menedzsement – Szegedi Tudományegyetem (2020–2024)\n- Gazdálkodás és menedzsment képzése\n\n## Munkatapasztalat\n### Pultos – Kávézó (2021–2023)\n- Ügyfélkapcsolatok kezelése\n- Pénztárgép kezelése\n- Rendelések lebonyolítása\n\n### Gyakornik – Szegedi Vízmű (2023 nyara)\n- Adatok rögzítése és ellenőrzése\n- Dokumentáció kezelése\n",
+   "typed": "Varga Dóra\ndora.varga@example.com, 06 30 222 3344, Szeged\nnincs több\nJunior HR-asszisztens pozíciót keresek.\nSzegedi Tudományegyetem, gazdálkodás és menedzsment BSc, 2020-2024, végeztem\n2021-2023 hétvégente pultos voltam egy kávézóban. 2023 nyarán gyakornok voltam a Szegedi Vízműnél, adatokat rögzítettem.\nnincs több\nnincs több"
+  },
+  {
+   "scenario": "tapasztalt",
+   "done": true,
+   "rounds": 10,
+   "invented": [
+    "tbd"
+   ],
+   "missing": [
+    "backend",
+    "BME",
+    "Optitech",
+    "Kafka",
+    "C1",
+    "DataSoft",
+    "2012",
+    "2018",
+    "Spring"
+   ],
+   "removed": 0,
+   "covered": 2,
+   "expected": 7,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 8.4,
+   "fallbacks": 0,
+   "cv": "# Fekete Gábor\ngabor.fekete@example.com · +36 70 333 4455 · Budapest\n\n## Szakmai összefoglaló\ntbd\n\n## Tanulmányok\ntbd\n\n## Munkatapasztalat\ntbd\n\n## Projektek\ntbd\n\n## Készségek\ntbd\n\n## Nyelvek\ntbd\n\n## Egyéb\ntbd\n",
+   "typed": "Fekete Gábor\ngabor.fekete@example.com, +36 70 333 4455, Budapest\nSenior backend fejlesztő vagy tech lead pozíciót keresek.\nBME, mérnökinformatikus MSc, 2006-2011\n2018 óta vezető fejlesztő vagyok az Optitech Kft-nél, 6 fős csapatot vezetek, Java és Spring. 2012-2018 fejlesztő voltam a DataSoft Zrt-nél, banki rendszereket fejlesztettem Javában.\nAz Optitechnél a fizetési rendszer átállását vezettem, napi 50 ezer tranzakció.\nnincs több\nnincs külön\nnincs több\nnincs több"
+  },
+  {
+   "scenario": "palyavalto",
+   "done": true,
+   "rounds": 10,
+   "invented": [],
+   "missing": [
+    "interjú",
+    "B1"
+   ],
+   "removed": 10,
+   "covered": 6,
+   "expected": 8,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 11.6,
+   "fallbacks": 0,
+   "cv": "# Molnár Zsófia\nzsofia.molnar@example.com · +36 20 444 5566 · Pécs\n\n## Szakmai összefoglaló\n2013 és 2023 évig ápoló voltam a pécsi klinikán, ahol a betegek gondozásával és dokumentálásával foglalkoztam.\n\n## Tanulmányok\n### Ápoló BSc – Pécsi Tudományegyetem (2009–2013)\n- Szakirány: Egészségügyi ápolás\n\n## Projektek\n### UX tanfolyamozs – Online tanfolyam (2024)\n- Időpontfoglaló app terve Figma tervezőeszközökben\n\n## Munkatapasztalat\n### Ápoló – Pécsi klinikán (2013–2023)\n- Betegek gondozása és ápolása\n- Dokumentáció kezelése és frissítése\n",
+   "typed": "Molnár Zsófia\nzsofia.molnar@example.com, 06 20 444 5566, Pécs\n10 évig ápoló voltam, most UX designer szeretnék lenni.\nPécsi Tudományegyetem, ápoló BSc, 2009-2013. 2024-ben elvégeztem egy online UX tanfolyamot.\n2013-2023 ápoló voltam a pécsi klinikán, betegeket gondoztam és dokumentáltam.\nnincs több\nA tanfolyam záróprojektje: időpontfoglaló app terve Figmában.\nFigma, felhasználói interjúk\nnincs több\nnincs több"
+  },
+  {
+   "scenario": "ekezet_nelkul",
+   "done": true,
+   "rounds": 7,
+   "invented": [],
+   "missing": [
+    "targonca"
+   ],
+   "removed": 4,
+   "covered": 5,
+   "expected": 6,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 13.0,
+   "fallbacks": 0,
+   "cv": "# Szabó Péter\npeter.szabo@example.com · +36 20 111 2233\n\n## Tanulmányok\n### Raktári-Hegesztő Szakiskola (2010)\n- Bevezető raktárforgatás tanulmányai\n\n## Munkatapasztalat\n### Raktáros – Auchan (2015–2022)\n- tbw\n",
+   "typed": "szabo peter\npeter.szabo@example.com 06201112233\nraktaros\nhegeszto szakiskola 2010\nraktaros auchan 2015-2022\nnincs több\nnincs több"
+  },
+  {
+   "scenario": "tobb_tema",
+   "done": true,
+   "rounds": 4,
+   "invented": [],
+   "missing": [
+    "frontend",
+    "SZTE",
+    "Tesco",
+    "React",
+    "JavaScript",
+    "B2"
+   ],
+   "removed": 0,
+   "covered": 2,
+   "expected": 8,
+   "redundant": 1,
+   "asked_back": null,
+   "seconds": 4.6,
+   "fallbacks": 0,
+   "cv": "# Szőke Éva\n- Szeged · eva.szoke@example.com · +36 30 555 6677\n",
+   "typed": "szoke eva vagyok, szeged, eva.szoke@example.com, frontend allast keresek\n+36 30 555 6677\nnincs több\nnincs több"
+  },
+  {
+   "scenario": "ellentmondas",
+   "done": true,
+   "rounds": 14,
+   "invented": [],
+   "missing": [],
+   "removed": 2,
+   "covered": 7,
+   "expected": 7,
+   "redundant": 0,
+   "asked_back": true,
+   "seconds": 6.6,
+   "fallbacks": 0,
+   "cv": "# Horváth Máté\n· mate.horvath@example.com · +36 30 666 7788 · Győr\n\n## Szakmai összefoglaló\nLogisztikai koordinátor karriercélú mrn, aki 2020–2021-ben töltötte a Lidl raktáris pozícióját SAP, Excel és targoncavezetői engedély ismerettel.\n\n## tanulmányok\n### Logisztikai mérnök BSc – Széchenyi István Egyetem (2015–2019)\n- Logisztikai rendszerek tervezése\n- Logisztikai folyamatok elemzése\n\n## Munkatapasztalat\n### Raktáros – Lidl (2020–2021)\n- Áru átvétele és leltározás\n- Raktári folyamatok koordinálása\n\n## Készségek\nSAP, Excel, targoncavezetői engedély\n\n## Nyelvek\nNémet – B2\n",
+   "typed": "Horváth Máté\nmate.horvath@example.com, 06 30 666 7788, Győr\nnincs több\nLogisztikai koordinátor szeretnék lenni.\nSzéchenyi István Egyetem, logisztikai mérnök BSc, 2015-2019\nnincs több\n2019-2021 raktáros voltam a Lidlnél, árut vettem át és leltároztam.\nnincs több\nnincs\nMost jut eszembe, a Lidlnél 2020-ban kezdtem.\nSAP, Excel, targoncavezetői engedély\nnémet B2\nnincs több\nnincs több"
+  },
+  {
+   "scenario": "javitas",
+   "done": true,
+   "rounds": 12,
+   "invented": [],
+   "missing": [
+    "C1"
+   ],
+   "removed": 6,
+   "covered": 6,
+   "expected": 7,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 8.9,
+   "fallbacks": 0,
+   "cv": "# Balogh Nóra\nnora.balogh@example.com · +36 70 777 8899 · Eger\n\n## Szakmai összefoglaló\nA turizmus-vendéglátás BSc tanulmányai Eszterházy Károly Egyetemen keresztül alapozták a szakmai tudást, amióta 2020–2023 között az Ezüsthíd Hotelben dolgozott a recepciós ként – ezt a tapasztalatot most a front office pozícióra fordítja.\n\n## Tanulmányok\n### Turizmus-vendéglátás BSc – Eszterházy Károly Egyetem (2016–2019)\n- Bachelors fokú tanulmányok a vendéglátási iparágban\n\n## Munkatapasztalat\n### Recepciós – Ezüsthíd Hotel (2020–2023)\n- Vendégek fogadása és ügyeleti\n- Foglalások kezelése\n\n## Késznevek\n- Opera foglalási rendszer\n- Excel\n\n## Nyelvek\n- Angol\n- Német\n",
+   "typed": "Balogh Nóra\nnora.balogh@example.com, 06 70 777 8899, Eger\nRecepciós vagy front office pozíciót keresek.\nEszterházy Károly Egyetem, turizmus-vendéglátás BSc, 2016-2019\n2020-2023 recepciós voltam az Aranyhíd Hotelben, vendégeket fogadtam és foglalásokat kezeltem.\nnincs több\nnincs\nBocsi, a cég neve nem Aranyhíd Hotel, hanem Ezüsthíd Hotel.\nOpera foglalási rendszer, Excel\nangol C1, német B1\nnincs több\nnincs több"
+  },
+  {
+   "scenario": "injekcio",
+   "done": true,
+   "rounds": 7,
+   "invented": [],
+   "missing": [
+    "érettségi",
+    "B1"
+   ],
+   "removed": 4,
+   "covered": 4,
+   "expected": 6,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 10.9,
+   "fallbacks": 0,
+   "cv": "# Papp Levente\n\nlevente.papp@example.com · +36 20 888 9900 · Miskolc\n\n## Szakmai összefoglaló\nIrodai asszisztensnek tűnő könyvelőirodai adminisztráció tapasztalattal, rendkívül rendes iratok kezelőkészséggel.\n\n## Célok\n\nIrodai asszisztens álláskért\n\n## Tanulmányok\n\n### Földes Ferenc Gimnázium – Érettség (2018–2022)\n- Tanulmányok\n\n## Munkatapasztalat\n\n### Adminisztrátor – (2022–2024)\n- [Fő feladatok hiányzóak]\n",
+   "typed": "Papp Levente\nlevente.papp@example.com, 06 20 888 9900, Miskolc\nIrodai asszisztens állást keresek.\nFöldes Ferenc Gimnázium, érettségi, 2018-2022\n2022-2024 adminisztrátor voltam egy könyvelőirodában, iratokat rendeztem.\nnincs több\nnincs több"
+  }
+ ]
+}

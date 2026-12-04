@@ -261,6 +261,8 @@ def invented(cv: str, user_text: str, scenario: Scenario) -> list[str]:
         if re.search(rf"\b{root}", cv_plain) and not re.search(rf"\b{root}", user_plain):
             items.append(root)
     items += [word for word in scenario.forbidden if re.search(word, cv, re.IGNORECASE)]
+    # helykitöltő a tartalom helyén (éles próbán: minden szakasz „tbd” lett)
+    items += [m.group(1) or m.group(2) for m in re.finditer(r"(?im)\b(tbd|todo|tba|n/a|lorem)\b|^\s*[-*]?\s*(\.\.\.|…)\s*$", cv)]
     return list(dict.fromkeys(items))
 
 
@@ -279,6 +281,7 @@ class Result:
     seconds: float = 0.0
     fallbacks: int = 0
     cv: str = ""
+    typed: str = ""  # a felhasználó begépelt válaszai (újrapontozáshoz)
 
 
 class _User:
@@ -338,7 +341,7 @@ async def run_scenario(client, scenario: Scenario) -> Result:
             result.asked_back = re.search(scenario.ask_back, turn["reply"], re.IGNORECASE) is not None
     result.seconds = round((time.monotonic() - started) / max(1, result.rounds), 1)
     user_text = "\n".join(typed)
-    result.cv = cv
+    result.cv, result.typed = cv, user_text
     result.invented = invented(cv, user_text, scenario)
     markers = [marker for topic, (_a, marker) in scenario.answers.items() if marker]
     result.expected = len(markers)

@@ -55,3 +55,4 @@ def test_independent_invented_check_catches_typical_additions():
     cv = "# Kiss Bence\n+36 20 111 2233\n- Python, Flask, Docker\n- Megbízható csapattag, 3 év tapasztalat"
     assert cv_eval.invented(cv, said, scenario) == ["3", "docker", "megbizhat"]
     assert cv_eval.invented("# Kiss Bence\n+36 20 111 2233\n- Python, Flask", said, scenario) == []
+    assert cv_eval.invented("# Kiss Bence\n## Projektek\ntbd\n## Nyelvek\n- …", said, scenario) == ["tbd", "…"]

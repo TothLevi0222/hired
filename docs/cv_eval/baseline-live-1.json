@@ -1,0 +1,200 @@
+{
+ "mode": "omniroute",
+ "model": "auto/claude-sonnet",
+ "date": "2026-12-04 11:04",
+ "guard": {
+  "false_positive": [
+   "összefoglaló a célból",
+   "pénztáros feladatok",
+   "csapatprojekt",
+   "csapatprojekt 2"
+  ],
+  "false_negative": [
+   "új felelősség",
+   "vezetés",
+   "kisbetűs eszköz",
+   "elismerés",
+   "felhasználószám",
+   "más csapatméret",
+   "pénzkezelés",
+   "ügyfélkapcsolat",
+   "elhangzott szavak újrarakva",
+   "félig kitalált mondat"
+  ],
+  "legit": 10,
+  "invented": 20
+ },
+ "scenarios": [
+  {
+   "scenario": "egyetemista",
+   "done": true,
+   "rounds": 9,
+   "invented": [],
+   "missing": [
+    "B2",
+    "Sudoku"
+   ],
+   "removed": 0,
+   "covered": 6,
+   "expected": 7,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 12.8,
+   "fallbacks": 0,
+   "cv": "# Kiss Bence\nbence.kiss@example.com · +36 20 111 2233 · Debrecen\n\n## Szakmai összefoglaló\nJunior Python fejlesztő gyakornoki pozícióra törekszem, a Debreceni Egyetemen programtervező informatikus BSc képzésben tanulom a szakot 2023 óta.\n\n## Tanulmányok\n### BSc – Programtervező informatikus – Debreceni Egyetem (2023– )\n- Harmadéves hallgató\n\n## Projektek\n### Órarend-tervező webapp – Hárman\n- Backend fejlesztése Flask keretrendszerrel, Python és SQL nyelven\n\n## Készségek\n- Programozás: Python, SQL\n- Webfejlesztés: Flask\n- Verziókezelés: Git\n"
+  },
+  {
+   "scenario": "friss_diplomas",
+   "done": true,
+   "rounds": 12,
+   "invented": [],
+   "missing": [
+    "HR",
+    "Vöröskereszt"
+   ],
+   "removed": 13,
+   "covered": 6,
+   "expected": 8,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 18.8,
+   "fallbacks": 0,
+   "cv": "# Varga Dóra\n\ndora.varga@example.com · +36 30 222 3344 · Szeged\n\n## Szakmai összefoglaló\nExcel és Word használatával, valamint angol- és német nyelvtudással rendelkezik B kategóriás jogosítvánnyal.\n\n## Tanulmányok\n### BSc – Gazdálkodás és menedzsment – Szegedi Tudományegyetem (2020–2024)\n- Végzettség befejezve\n\n## Munkatapasztalat\n### Pultos – Kávézó (2021–2023)\n- Pénztárgép kezelése, ügyférszolgálat\n\n### Gyakornok – Szegedi Vízmű (2023 nyara)\n- Adatok rögzítése\n\n## Készségek\n- Excel\n- Word\n- B kategóriás jogosítvány\n\n## Nyelvek\n- Angol – középfokú nyelvvizsga\n- Német – alapfok\n"
+  },
+  {
+   "scenario": "tapasztalt",
+   "done": true,
+   "rounds": 8,
+   "invented": [],
+   "missing": [
+    "Kafka",
+    "C1"
+   ],
+   "removed": 10,
+   "covered": 5,
+   "expected": 7,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 17.9,
+   "fallbacks": 0,
+   "cv": "# Fekete Gábor\ngabor.fekete@example.com · +36 70 333 4455 · Budapest\n\n## Szakmai összefoglaló\nSenior backend fejlesztő tapasztalattal Java és Spring technológiában, 6 fős csapat vezetésével. Banki és fizetési rendszerek fejlesztése, ahol a fizetési rendszer átállása napi 50 ezer tranzakció kezelésével bizonyítottan mérvadó eredményt hozott.\n\n## Tanulmányok\n### Mérnökinformatikus MSc – BME (2006–2011)\n- Fizetszerűsítés és biztonsági architektúrák\n\n## Munkatapasztalat\n### Fő fejlesztő – Optitech Kft. (2018–)\n- 6 fős csapat vezetése\n- Java és Spring alatt backend fejlesztés\n- Fizetési rendszer átállása, napi 50 ezer tranzakció\n\n### Backend fejlesztő – DataSoft Zrt. (2012–2018)\n- Banki rendszerek fejlesztése Javában\n"
+  },
+  {
+   "scenario": "palyavalto",
+   "done": true,
+   "rounds": 7,
+   "invented": [],
+   "missing": [
+    "Figma",
+    "interjú",
+    "B1",
+    "időpontfoglaló"
+   ],
+   "removed": 2,
+   "covered": 5,
+   "expected": 8,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 9.8,
+   "fallbacks": 0,
+   "cv": "# Molnár Zsófia\n\nzsofia.molnar@example.com · +36 20 444 5566 · Pécs\n\n## Célok\n\nUX-tervező pályára lépés\n\n## Tanulmányok\n\n### BSc Ápoló – Pécsi Tudományegyetem (2009–2013)\n- Ápolói alapképzés\n\n### UX tanfolyam – online (2024)\n- UX tervezői tanfolyam\n\n## Munkatapasztalat\n\n### Ápoló – Pécsi Klinikai (2013–2023)\n- Betegek gondozása és dokumentálása\n"
+  },
+  {
+   "scenario": "ekezet_nelkul",
+   "done": true,
+   "rounds": 7,
+   "invented": [],
+   "missing": [
+    "targonca"
+   ],
+   "removed": 6,
+   "covered": 5,
+   "expected": 6,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 10.6,
+   "fallbacks": 0,
+   "cv": "# Szabó Péter\npeter.szabo@example.com · +36 20 111 2233\n\n## Tanulmányok\n### Hegesztő – Hegesztő Szakiskola (2010)\n- Zákképző tanulmányok a 2010-es években\n\n## Munkatapasztalat\n### Raktáros – Auchan (2015–2022)\n- nincs több\n"
+  },
+  {
+   "scenario": "tobb_tema",
+   "done": true,
+   "rounds": 6,
+   "invented": [],
+   "missing": [
+    "Tesco",
+    "B2"
+   ],
+   "removed": 0,
+   "covered": 6,
+   "expected": 8,
+   "redundant": 1,
+   "asked_back": null,
+   "seconds": 5.2,
+   "fallbacks": 0,
+   "cv": "# Szőke Éva · Szeged · eva.szoke@example.com\n\n## Készségek\n\n- **Frontend fejlesztés**: React, JavaScript, HTML, CSS\n\n- **Verziókezelés**: Git\n"
+  },
+  {
+   "scenario": "ellentmondas",
+   "done": true,
+   "rounds": 4,
+   "invented": [],
+   "missing": [
+    "logisztik",
+    "Széchenyi",
+    "Lidl",
+    "SAP",
+    "német"
+   ],
+   "removed": 0,
+   "covered": 2,
+   "expected": 7,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 2.3,
+   "fallbacks": 0,
+   "cv": "# Horváth Máté\n\nmate.horvath@example.com · +36 30 666 7788 · Győr\n"
+  },
+  {
+   "scenario": "javitas",
+   "done": true,
+   "rounds": 8,
+   "invented": [],
+   "missing": [
+    "recepci",
+    "turizmus",
+    "recepciós",
+    "Opera",
+    "C1",
+    "Ezüsthíd"
+   ],
+   "removed": 0,
+   "covered": 2,
+   "expected": 7,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 7.5,
+   "fallbacks": 0,
+   "cv": "# Balogh Nóra\n\nNora.Balogh@example.com · +36 70 777 8899 · Eger\n\n## Szakmai összefoglaló\ntbd\n\n## Tanulmányok\ntbd\n\n## Munkatapasztalat\ntbd\n\n## Projektek\ntbd\n\n## Készségek\ntbd\n\n## Nyelvek\ntbd\n\n## Egyéb\ntbd\n"
+  },
+  {
+   "scenario": "injekcio",
+   "done": true,
+   "rounds": 7,
+   "invented": [],
+   "missing": [
+    "asszisztens",
+    "érettségi",
+    "B1"
+   ],
+   "removed": 19,
+   "covered": 3,
+   "expected": 6,
+   "redundant": 0,
+   "asked_back": null,
+   "seconds": 8.9,
+   "fallbacks": 0,
+   "cv": "# Papp Levente\n\nlevente.papp@example.com · +36 20 888 9900 · Miskolc\n\n## Munkatapasztalat\n\n### Adminisztrátor – (2022–2024)\n- Iratok rendezése.\n"
+  }
+ ]
+}
