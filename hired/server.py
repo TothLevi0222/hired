@@ -592,10 +592,11 @@ async def cv_keyword(request: KeywordRequest) -> dict:
 class CvChatRequest(BaseModel):
     messages: list[cv_interviewer.CvChatMessage] = Field(default_factory=list, max_length=200)
     cv_markdown: str = Field("", max_length=MAX_TEXT)
+    cv_data: dict = Field(default_factory=dict)  # a strukturált önéletrajz (CvData), az előző körből
 
 
-# Egy interjúkörre legfeljebb ennyit várunk (modellhívás, szükség esetén egy javítókör, a végén nyelvi
-# ellenőrzés – lásd cv_interviewer.TURN_BUDGET); utána (vagy modellhibánál) a szabályalapú kérdező folytatja.
+# Egy interjúkörre legfeljebb ennyit várunk (ékezetesítés, modellhívás, a végén nyelvi ellenőrzés – lásd
+# cv_interviewer.TURN_BUDGET); utána (vagy modellhibánál) a szabályalapú kérdező folytatja.
 CV_CHAT_TIMEOUT = cv_interviewer.TURN_BUDGET + 10
 
 
@@ -603,6 +604,8 @@ CV_CHAT_TIMEOUT = cv_interviewer.TURN_BUDGET + 10
 async def cv_chat(request: CvChatRequest) -> dict:
     """Önéletrajz-interjú: a felhasználó válaszaiból lépésenként önéletrajz készül (önéletrajz nélkül
     érkezőknek). A böngésző minden körben a teljes beszélgetést küldi; a szerver nem tárol semmit."""
+    if len(json.dumps(request.cv_data, ensure_ascii=False)) > MAX_TEXT:
+        raise HTTPException(status_code=422, detail="Az önéletrajz túl hosszú lett.")
     if sum(len(message.text) for message in request.messages) > MAX_TEXT:
         raise HTTPException(status_code=422, detail="A beszélgetés túl hosszú lett – töltsd be az önéletrajzot, és ott írd át.")
     for message in request.messages:
@@ -613,11 +616,12 @@ async def cv_chat(request: CvChatRequest) -> dict:
     typed = last.text if last is not None and last.role == "user" else None
     try:
         turn, note = await asyncio.wait_for(
-            cv_interviewer.chat_turn(llm, request.messages, request.cv_markdown), timeout=CV_CHAT_TIMEOUT
+            cv_interviewer.chat_turn(llm, request.messages, request.cv_markdown, request.cv_data),
+            timeout=CV_CHAT_TIMEOUT,
         )
     except Exception as exc:  # időtúllépés, modellhiba: a szabályalapú kérdező kérdez tovább
         turn, note = await cv_interviewer.fallback_turn(
-            request.messages, request.cv_markdown, str(exc) or type(exc).__name__
+            request.messages, request.cv_markdown, str(exc) or type(exc).__name__, request.cv_data
         )
     response = {**turn.model_dump(), "note": note, "progress": cv_interviewer.progress(request.messages, turn.cv_markdown)}
     # Az ékezet nélkül beírt válasz ékezetes alakja: a böngésző ezt tárolja tovább a beszélgetésben.

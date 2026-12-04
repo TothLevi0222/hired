@@ -177,6 +177,7 @@ class _Sources:
         self.messages = user_messages
         text = "\n".join(user_messages)
         self.all = text + "\n" + " ".join(sorted(ci.exam_levels(text)))
+        self.retracted = ci.retracted_words(text)
 
     def cited(self, src: list[int]) -> str:
         texts = [self.messages[i - 1] for i in src if isinstance(i, int) and 1 <= i <= len(self.messages)]
@@ -185,7 +186,9 @@ class _Sources:
 
     def check(self, markdown: str, src: list[int]) -> list[tuple[str, str]]:
         cited = self.cited(src)
-        if cited and not ci.unconfirmed(markdown, cited):
+        # a visszavont adat („nem X, hanem Y”) a forrásüzenetben még szerepelhet: azt a teljes szöveg dönti el
+        retracted = any(re.search(rf"(?<!\w){re.escape(w)}", markdown, re.I) for w in self.retracted)
+        if cited and not retracted and not ci.unconfirmed(markdown, cited):
             return []
         return ci.unconfirmed(markdown, self.all)
 

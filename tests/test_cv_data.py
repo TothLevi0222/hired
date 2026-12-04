@@ -91,6 +91,34 @@ def test_merge_keeps_verified_items_the_model_dropped():
     assert [s for item in merged.skills for s in item.bullets] == ["React", "Git"]
 
 
+def test_chat_turn_with_structured_model_answer():
+    """Teljes kör strukturált válasszal: összefésülés, mezőnkénti ellenőrzés, megjelenítés, adat a válaszban."""
+    import asyncio
+
+    from hired.agents.cv_interviewer import CvChatMessage, chat_turn
+    from hired.models import CvChatModelTurn
+
+    class _Model:
+        mode = model = "test"
+
+        async def structured(self, *, agent, inputs, schema, **_kwargs):
+            assert '"id": 5' in inputs["conversation"]  # a felhasználói üzenetek sorszámot kapnak
+            cv = CvData(experience=[CvItem(title="Pénztáros", org="Tesco", start="2022 nyara",
+                                           bullets=["Pénztárgép kezelése", "Napi 300 vásárló kiszolgálása"], src=[5])])
+            return CvChatModelTurn(reply="Volt projekted?", topic="projektek", cv=cv)
+
+    messages = []
+    for topic, text in zip(("nev", "cel", "elerhetoseg", "tanulmanyok", "tapasztalat"), USER):
+        messages += [CvChatMessage(role="bot", text="?", topic=topic), CvChatMessage(role="user", text=text)]
+    previous = CvData(name="Szőke Éva", name_src=[1], education=[CvItem(title="BSc", org="SZTE", start="2021", end="2024")])
+    turn, note = asyncio.run(chat_turn(_Model(), messages, "", previous.model_dump()))
+    # az előző tételek megmaradtak (a modell kihagyta őket), a kitalált pont kiesett
+    assert "# Szőke Éva" in turn.cv_markdown and "### BSc – SZTE (2021–2024)" in turn.cv_markdown
+    assert "- Pénztárgép kezelése" in turn.cv_markdown and "300" not in turn.cv_markdown
+    assert "nem te mondtad" in note
+    assert CvData.model_validate(turn.cv_data).experience[0].org == "Tesco"
+
+
 def test_item_heading_without_bullets_is_content():
     """Éles mérés: a felsorolás nélküli tanulmány-tételek („### BSc – SZTE”) kiestek az önéletrajzból."""
     md = "# Kiss Anna\n\n## Tanulmányok\n### BSc – SZTE (2021–2024)\n\n## Projektek\n"

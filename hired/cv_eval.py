@@ -332,6 +332,7 @@ async def run_scenario(client, scenario: Scenario) -> Result:
     turn = (await client.post("/api/cv/chat", json={"messages": [], "cv_markdown": ""})).json()
     while True:
         messages.append({"role": "bot", "text": turn["reply"], "topic": turn["topic"]})
+        data = turn.get("cv_data") or {}
         result.transcript.append(f"bot[{turn['topic']}{'/kész' if turn['done'] else ''}]: {turn['reply'][:160]}")
         cv = turn["cv_markdown"]
         note = turn.get("note", "")
@@ -348,7 +349,7 @@ async def run_scenario(client, scenario: Scenario) -> Result:
         result.transcript.append(f"user: {answer[:100]}")
         messages.append({"role": "user", "text": answer})
         result.rounds += 1
-        turn = (await client.post("/api/cv/chat", json={"messages": messages, "cv_markdown": cv})).json()
+        turn = (await client.post("/api/cv/chat", json={"messages": messages, "cv_markdown": cv, "cv_data": data})).json()
         if turn.get("accented_user_text"):
             messages[-1]["text"] = turn["accented_user_text"]
         if scenario.ask_back and answer in [text for _t, text in scenario.events]:

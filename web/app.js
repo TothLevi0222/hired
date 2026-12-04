@@ -1012,7 +1012,7 @@ function setupCvChat(onUse) {
   const dialog = $("cv-chat-dialog");
   // done: a bot szerint kész az önéletrajz. Betölteni és letölteni csak akkor lehet, ha a felhasználó
   // a kész önéletrajzot kifejezetten jóváhagyta; ha utána bármi változik, a jóváhagyás elvész.
-  const chat = { messages: [], cv: "", busy: false, started: false, done: false, progress: "" };
+  const chat = { messages: [], cv: "", data: {}, busy: false, started: false, done: false, progress: "" };
 
   const addBubble = (role, text) => {
     const bubble = el("div", `chat-msg ${role}`);
@@ -1052,7 +1052,7 @@ function setupCvChat(onUse) {
     setBusy(true);
     const typing = addBubble("bot typing", "…");
     try {
-      const turn = await api("/api/cv/chat", { messages: chat.messages, cv_markdown: chat.cv });
+      const turn = await api("/api/cv/chat", { messages: chat.messages, cv_markdown: chat.cv, cv_data: chat.data });
       typing.remove();
       // Ékezet nélkül beírt válasz: a beszélgetésben az ékezetes alak marad (a buborék a beírtat mutatja).
       if (turn.accented_user_text && chat.messages.at(-1)?.role === "user") {
@@ -1061,6 +1061,7 @@ function setupCvChat(onUse) {
       chat.messages.push({ role: "bot", text: turn.reply, topic: turn.topic });
       addBubble("bot", turn.reply);
       chat.cv = turn.cv_markdown;
+      chat.data = turn.cv_data || {};
       chat.done = Boolean(turn.done);
       chat.progress = turn.progress || "";
       $("cv-chat-note").textContent = turn.note || "";
@@ -1084,6 +1085,7 @@ function setupCvChat(onUse) {
   const start = () => {
     chat.messages = [];
     chat.cv = "";
+    chat.data = {};
     chat.done = false;
     $("cv-chat-log").replaceChildren();
     $("cv-chat-note").textContent = "";

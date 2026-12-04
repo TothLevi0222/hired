@@ -31,7 +31,7 @@ import unicodedata
 from pydantic import BaseModel
 
 from ..llm import LLM, LLMError
-from ..models import CvChatTurn
+from ..models import CvChatModelTurn, CvChatTurn, CvData
 from . import fact_checker, proofreader
 
 # (azonosító, önéletrajz-szakasz, kérdés). A sorrend a beszélgetés sorrendje.
@@ -109,7 +109,16 @@ BEMENET
 
 KIMENET
 - reply: a következő üzeneted. topic: a kérdésed témája ({", ".join(TOPIC_IDS)}), vagy "{DONE}".
-- cv_markdown: a TELJES, frissített önéletrajz. done: true, ha végeztetek.
+  done: true, ha végeztetek.
+- cv: a TELJES, frissített önéletrajz adatként (a kód jeleníti meg – formázással, sorrenddel ne
+  foglalkozz). Mezők: name, contacts (e-mail, telefon, város, link külön elemként), summary,
+  education / experience / projects / other tételek (title: pozíció vagy szak, org: cég vagy
+  intézmény, place, start, end – pl. „2019”, „2023 nyara”, „jelenleg” –, bullets: feladatok),
+  skills (title: csoport, pl. „Programozás”; bullets: készségek), languages (title: nyelv, level).
+- FORRÁS: minden tételnél a src (és a name_src, contacts_src, summary_src) azoknak a felhasználói
+  üzeneteknek az id-je, amelyekből az adat jön. Ami nincs benne egyetlen üzenetben sem, az nem
+  kerülhet a cv-be.
+- Az előző cv_draft minden tételét tartsd meg; csak azt változtasd, amit az új válasz érint.
 
 KÉRDEZÉS
 - Körönként EGY kérdés (legfeljebb két szorosan összetartozó), 1–2 rövid mondatban.
@@ -126,24 +135,12 @@ KÉRDEZÉS
   helyes. Javításnál csak az érintett részt írd át.
 - Ha a missing_topics üres, kérdezd meg, van-e még valami; ha nincs, done: true.
 
-ÍRÁS – ne másold be a válaszokat, hanem írd meg belőlük az önéletrajzot:
-- Igényes, szakmai magyar önéletrajz-stílus. A tömör válaszokat fejtsd ki kicsit bővebben, egész, jól
-  olvasható megfogalmazásban; a feladatokat névszói stílusú felsorolással
-  („Rendelési adatok rögzítése és ellenőrzése”).
-- Szakmai összefoglaló: 2–4 mondat, amely a felhasználó céljából és a beszélgetésben elmondott tényekből
-  (tanulmányok, tapasztalat, projektek, készségek) áll össze.
-- A készségeket csoportosíthatod („Programozás: Python, SQL”, „Irodai szoftverek: Excel”).
-- Egységes forma: időszak „2022–2025”, „2023 nyara”; nyelv „Angol – B2, középfokú nyelvvizsga”;
-  a sorok nagybetűvel kezdődnek, a helyesírás hibátlan.
-- Ha a felhasználó ékezet nélkül ír („szoke eva, szeged, adatrogzito”), az önéletrajzban minden szó
-  ékezetesen, helyesen szerepeljen, a nevek és helynevek is („Szőke Éva”, „Szeged”, „adatrögzítő”).
-- A telefonszámot úgy írd, ahogy a felhasználó megadta – a formázást a kód elvégzi.
-
-Szerkezet:
-- `# Teljes név`, alatta egy sorban az elérhetőségek ` · ` jellel elválasztva.
-- `## Szakmai összefoglaló`, `## Tanulmányok`, `## Munkatapasztalat`, `## Projektek`, `## Készségek`,
-  `## Nyelvek`, `## Egyéb`. Üres szakaszt ne írj ki.
-- Tételek: `### Pozíció / végzettség – Hely (időszak)`, alatta `- ` felsorolás.
+ÍRÁS – ne másold be a válaszokat, hanem fogalmazd meg őket:
+- Igényes, szakmai magyar önéletrajz-stílus, hibátlan helyesírással és ékezetekkel (a nevek és
+  helynevek is: „szoke eva” → „Szőke Éva”). A feladatok névszói stílusban
+  („Rendelési adatok rögzítése és ellenőrzése”), a tömör választ kicsit bővebben kifejtve.
+- summary: 2–4 mondat a célpozícióból és a felhasználó elmondott tényeiből.
+- A telefonszámot, a dátumot és a szót úgy add meg, ahogy a felhasználó; a formát a kód egységesíti.
 
 TÉNYSZABÁLY (mindennél fontosabb) – megfogalmazás igen, új tény nem:
 - MEGFOGALMAZÁS (szabad): ige és mondatszerkezet („csináltam” → „elkészítése”, „fejlesztése”), sorrend,
@@ -156,12 +153,12 @@ TÉNYSZABÁLY (mindennél fontosabb) – megfogalmazás igen, új tény nem:
   ami nem a felhasználótól jön, az kimarad, és a kód rákérdez.
 
 PÉLDA (csak minta, ebből semmit ne írj a felhasználó önéletrajzába):
-  felhasználó: „pénztáros voltam a sparban 2021-től 2023-ig, kasszáztam meg árut pakoltam”
-  JÓ:  ### Pénztáros – Spar (2021–2023)
-       - Pénztárgép kezelése és az áru kipakolása
-  ROSSZ: - Napi 300 vásárló kiszolgálása   (szám és ügyfél: új tény)
-         - Új kollégák betanítása           (felelősség: új tény)
-         - Precíz, megbízható munkavégzés    (tulajdonság: új tény)"""
+  felhasználó (id 5): „pénztáros voltam a sparban 2021-től 2023-ig, kasszáztam meg árut pakoltam”
+  JÓ:  experience: [{{"title": "Pénztáros", "org": "Spar", "start": "2021", "end": "2023",
+        "bullets": ["Pénztárgép kezelése és az áru kipakolása"], "src": [5]}}]
+  ROSSZ: "Napi 300 vásárló kiszolgálása"   (szám és ügyfél: új tény)
+         "Új kollégák betanítása"           (felelősség: új tény)
+         "Precíz, megbízható munkavégzés"    (tulajdonság: új tény)"""
 
 ACCENT_SYSTEM = """\
 Magyar szöveget kapsz, amelyet a szerzője ékezetek nélkül gépelt be (például „szoke eva”,
@@ -574,15 +571,23 @@ def unrelated_entities(text: str, user_lines: list[str], extra: frozenset[str] =
 _CORRECTION = re.compile(r"\bnem\s+(?:az?\s+)?(.{2,60}?)[,;]?\s+hanem\s+(?:az?\s+)?(.{2,60}?)(?:[.!?]|$)", re.I | re.M)
 
 
-def apply_correction(text: str, cv_markdown: str) -> tuple[str, str] | None:
-    """Javítás („a cég neve nem X, hanem Y”): az előző önéletrajzban csak X cserélődik Y-ra, semmi más.
-    (javított önéletrajz, megjegyzés), vagy None, ha nem javítás, vagy X nincs az önéletrajzban."""
+def correction(text: str) -> tuple[str, str] | None:
+    """(régi, új), ha a válasz javítás („a cég neve nem X, hanem Y”); különben None."""
     match = _CORRECTION.search(text)
-    if not match or not cv_markdown.strip():
+    if not match:
         return None
     old, new = (part.strip(" „”\"'") for part in match.groups())
+    return (old, new) if old and new else None
+
+
+def apply_correction(text: str, cv_markdown: str) -> tuple[str, str] | None:
+    """Javítás Markdownon: csak X cserélődik Y-ra, semmi más. (javított önéletrajz, megjegyzés), vagy None."""
+    pair = correction(text)
+    if not pair or not cv_markdown.strip():
+        return None
+    old, new = pair
     pattern = re.compile(rf"(?<!\w){re.escape(old)}", re.I)
-    if not old or not new or not pattern.search(cv_markdown):
+    if not pattern.search(cv_markdown):
         return None
     return pattern.sub(lambda _m: new, cv_markdown), f"Javítottam: „{old}” → „{new}”."
 
@@ -1082,10 +1087,59 @@ def greeting(mode: str = "") -> tuple[CvChatTurn, str]:
     return turn, MOCK_NOTE if mode == "mock" else ""
 
 
-async def _ask(llm: LLM, inputs: dict[str, str]) -> CvChatTurn:
+async def _ask(llm: LLM, inputs: dict[str, str]) -> CvChatModelTurn:
     return await llm.structured(
-        agent="cv_interviewer", system=SYSTEM, inputs=inputs, schema=CvChatTurn, effort="low"
+        agent="cv_interviewer", system=SYSTEM, inputs=inputs, schema=CvChatModelTurn, effort="low"
     )
+
+
+def _model_cv(answer) -> CvData:
+    """A modell önéletrajza adatként. (A régi alakú válasz – Markdown – is jó: visszaolvassuk.)"""
+    from . import cv_data
+
+    if isinstance(answer, CvChatModelTurn):
+        return answer.cv
+    return cv_data.parse(getattr(answer, "cv_markdown", "") or "")
+
+
+def previous_data(cv_markdown: str, data: dict | None) -> CvData:
+    """Az előző kör önéletrajza: a böngésző által visszaküldött adat, vagy (régi böngészőnél) a Markdown."""
+    from . import cv_data
+
+    if data:
+        try:
+            return CvData.model_validate(data)
+        except Exception:  # sérült vagy régi alakú adat: a Markdownból olvassuk vissza
+            pass
+    return cv_data.parse(cv_markdown or "")
+
+
+def replace_in_data(data: CvData, old: str, new: str) -> CvData:
+    """Egy szövegrész cseréje az önéletrajz minden mezőjében (javítás, nyelvi ellenőrzés)."""
+    pattern = re.compile(rf"(?<!\w){re.escape(old)}", re.I)
+
+    def walk(value):
+        if isinstance(value, str):
+            return pattern.sub(lambda _m: new, value)
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        if isinstance(value, dict):
+            return {k: walk(v) for k, v in value.items()}
+        return value
+
+    return CvData.model_validate(walk(data.model_dump()))
+
+
+def _numbered(messages: list[CvChatMessage]) -> str:
+    """A beszélgetés a modellnek: a felhasználó üzenetei sorszámot kapnak (erre hivatkozik a forrás)."""
+    rows, number = [], 0
+    for message in messages:
+        row = message.model_dump()
+        if message.role == "user":
+            number += 1
+            row["id"] = number
+        rows.append(row)
+    return json.dumps(rows, ensure_ascii=False, indent=0)
 
 
 def _used_backup(llm: LLM) -> bool:
@@ -1093,12 +1147,18 @@ def _used_backup(llm: LLM) -> bool:
     return "cv_interviewer" in getattr(llm, "backup_agents", set())
 
 
-async def chat_turn(llm: LLM, messages: list[CvChatMessage], cv_markdown: str) -> tuple[CvChatTurn, str]:
+async def chat_turn(
+    llm: LLM, messages: list[CvChatMessage], cv_markdown: str, cv_data: dict | None = None
+) -> tuple[CvChatTurn, str]:
     """(a bot következő köre, megjegyzés a felületnek).
 
-    A modell megfogalmazza az önéletrajzot; a meg nem erősített elemet a kód kiveszi, a megjegyzés
-    megmondja, mit, és a chat (legfeljebb háromkörönként) rá is kérdez. Javítókör nincs: egy kör egy
-    modellhívás, és a kivett állításokat a modell a következő körben bemenetként kapja, hogy ne írja vissza."""
+    A modell a kérdést és a strukturált önéletrajzot adja (CvData, mezőnként forrással). A kód összefésüli
+    az előző körrel (ellenőrzött tétel nem veszhet el), mezőnként ellenőriz (ami nem a felhasználótól
+    jön, kiesik, a megjegyzés megmondja, mit, és a chat legfeljebb háromkörönként rá is kérdez), majd
+    maga jeleníti meg. Egy kör egy modellhívás; a kivett állításokat a modell a következő körben
+    bemenetként kapja, hogy ne írja vissza."""
+    from . import cv_data as cvd
+
     if not any(message.role == "user" for message in messages):
         return greeting(getattr(llm, "mode", ""))
     loop = asyncio.get_running_loop()
@@ -1108,42 +1168,47 @@ async def chat_turn(llm: LLM, messages: list[CvChatMessage], cv_markdown: str) -
     last = messages[-1]
     if last.role == "user" and getattr(llm, "mode", "") != "mock" and needs_accents(last.text):
         last.text = await restore_accents(llm, last.text)
-    conversation = json.dumps([message.model_dump() for message in messages], ensure_ascii=False, indent=0)
+    previous = previous_data(cv_markdown, cv_data)
+    cv_markdown = cvd.render(previous) if cv_data else cv_markdown
     still_missing = missing_topics(messages, cv_markdown)
     inputs = {
-        "conversation": conversation,
-        "cv_draft": cv_markdown or "(még üres)",
+        "conversation": _numbered(messages),
+        "cv_draft": previous.model_dump_json(exclude_defaults=True) if cv_markdown.strip() else "(még üres)",
         # a kód számolja: ezekről ne kérdezz újra / ezek vannak még hátra
         "covered_topics": ", ".join(t for t in TOPIC_IDS if t not in still_missing) or "(egyik sem)",
         "missing_topics": ", ".join(still_missing) or "(egyik sem – kérdezz rá, van-e még valami, vagy zárd le)",
         # amit a kód már kivett, mert nem a felhasználótól jött (a korábbi bot-üzenetekből; a szerver nem tárol)
         "rejected_claims": "\n".join(rejected_claims(messages)) or "(nincs)",
     }
-    turn = await asyncio.wait_for(_ask(llm, inputs), timeout=FIRST_CALL_TIMEOUT)
+    answer = await asyncio.wait_for(_ask(llm, inputs), timeout=FIRST_CALL_TIMEOUT)
     if _used_backup(llm):
-        return backup_turn(turn, messages, cv_markdown, "A modell most nem érhető el")
-    if not turn.reply.strip():
+        legacy = CvChatTurn(reply=answer.reply, topic=answer.topic, cv_markdown=cvd.render(_model_cv(answer)),
+                            done=answer.done)
+        return backup_turn(legacy, messages, cv_markdown, "A modell most nem érhető el", previous)
+    if not answer.reply.strip():
         raise LLMError("Az önéletrajz-interjú üres választ adott.")
 
-    user_text = "\n".join(message.text for message in messages if message.role == "user")
-    # a táblázatból jövő nyelvi szint („középfokú nyelvvizsga” → B2) megerősített adat
-    user_text += "\n" + " ".join(sorted(exam_levels(user_text)))
+    user_messages = [message.text for message in messages if message.role == "user"]
     # javításnál csak az érintett rész változik: az előző önéletrajzban cseréljük, a modell újraírását nem vesszük át
-    corrected = apply_correction(last.text, cv_markdown) if last.role == "user" else None
-    if corrected:
-        turn.cv_markdown = corrected[0]
-    problems = unconfirmed(turn.cv_markdown, user_text)
-
+    pair = correction(last.text) if last.role == "user" else None
+    notes = []
+    if pair and re.search(rf"(?<!\w){re.escape(pair[0])}", cv_markdown, re.I):
+        data = replace_in_data(previous, *pair)
+        notes.append(f"Javítottam: „{pair[0]}” → „{pair[1]}”.")
+    else:
+        data = cvd.merge(previous, _model_cv(answer))
+    data, problems = cvd.verify(data, user_messages)
+    turn = CvChatTurn(
+        reply=answer.reply, topic=answer.topic, cv_markdown=cvd.render(data), done=answer.done,
+        cv_data=data.model_dump(),
+    )
     if turn.topic not in TOPIC_IDS and turn.topic != DONE:
         turn.topic = next_topic(messages)
-    notes = [corrected[1]] if corrected else []
     if problems:
-        turn.cv_markdown = remove_unconfirmed(turn.cv_markdown, problems)
         notes.append(
             f"Kihagytam az önéletrajzból, mert nem te mondtad: {_describe(problems)}. "
             "Ha valamelyik igaz, írd meg, és beleírom."
         )
-    turn.cv_markdown = _finish(turn.cv_markdown)
     _close(turn, messages)
     _break_loop(turn, messages)
     question = date_question(messages[-1].text) if messages[-1].role == "user" else ""
@@ -1202,7 +1267,9 @@ def _close(turn: CvChatTurn, messages: list[CvChatMessage]) -> None:
     turn.done, turn.topic = True, DONE
 
 
-def backup_turn(turn: CvChatTurn, messages: list[CvChatMessage], cv_markdown: str, reason: str) -> tuple[CvChatTurn, str]:
+def backup_turn(
+    turn: CvChatTurn, messages: list[CvChatMessage], cv_markdown: str, reason: str, previous: CvData | None = None
+) -> tuple[CvChatTurn, str]:
     """A szabályalapú kérdező köre, amikor a modell nem válaszolt. A kérdést ő teszi fel, de egy már
     megfogalmazott önéletrajzot nem cserél a válaszok szó szerinti másolatára: az marad, és a modell a
     következő sikeres körben (a teljes beszélgetésből) írja tovább.
@@ -1210,26 +1277,35 @@ def backup_turn(turn: CvChatTurn, messages: list[CvChatMessage], cv_markdown: st
     Ha az eddigi önéletrajz is csak a válaszok szó szerinti összeállítása volt (a modell tartósan nem
     érhető el), azt frissítjük – különben befagyna az első állapotban. Az utolsó körben mindig teljes
     önéletrajz kell, ezért ott is a válaszok összeállítása kerül be."""
+    from . import cv_data as cvd
+
     answered_before = messages[:-1] if messages and messages[-1].role == "user" else messages
     model_written = bool(cv_markdown.strip()) and _finish(cv_markdown) != _finish(assemble_cv(answered_before))
     if model_written and turn.topic != DONE:
         turn.cv_markdown = _finish(cv_markdown)
+        turn.cv_data = (previous or cvd.parse(cv_markdown)).model_dump()
         note = f"{reason}, ezt a kérdést a szabályalapú kérdező tette fel. A legutóbbi válaszodat a következő körben írom bele az önéletrajzba."
     else:
         turn.cv_markdown = _finish(assemble_cv(messages))
+        turn.cv_data = cvd.parse(turn.cv_markdown).model_dump()
         note = f"{reason}, ezért most a válaszaidat szó szerint rendezem; megfogalmazni akkor tudom, amikor újra elérhető."
     return turn, note
 
 
-async def fallback_turn(messages: list[CvChatMessage], cv_markdown: str, error: str) -> tuple[CvChatTurn, str]:
+async def fallback_turn(
+    messages: list[CvChatMessage], cv_markdown: str, error: str, cv_data: dict | None = None
+) -> tuple[CvChatTurn, str]:
     """A szerver tartaléka, ha a kör hibával vagy időtúllépéssel ért véget."""
     from ..mock_llm import MockLLM
+    from . import cv_data as cvd
 
     if not any(message.role == "user" for message in messages):
         return greeting()
-    conversation = json.dumps([message.model_dump() for message in messages], ensure_ascii=False, indent=0)
-    turn = await _ask(MockLLM(), {"conversation": conversation, "cv_draft": cv_markdown or "(még üres)"})
-    return backup_turn(turn, messages, cv_markdown, f"A modell most nem válaszolt ({error})")
+    previous = previous_data(cv_markdown, cv_data)
+    cv_markdown = cvd.render(previous) if cv_data else cv_markdown
+    answer = await _ask(MockLLM(), {"conversation": _numbered(messages), "cv_draft": cv_markdown or "(még üres)"})
+    turn = CvChatTurn(reply=answer.reply, topic=answer.topic, cv_markdown="", done=answer.done)
+    return backup_turn(turn, messages, cv_markdown, f"A modell most nem válaszolt ({error})", previous)
 
 
 async def proofread_cv(llm: LLM, turn: CvChatTurn, timeout: float = PROOFREAD_TIMEOUT) -> str:
@@ -1238,8 +1314,15 @@ async def proofread_cv(llm: LLM, turn: CvChatTurn, timeout: float = PROOFREAD_TI
     turn.cv_markdown, _, report = await proofreader.proofread(
         llm, cv_markdown=turn.cv_markdown, language="hu", strict=True, timeout=timeout
     )
+    turn.cv_markdown = drop_empty_sections(turn.cv_markdown)  # a ### tételcím tartalom, az marad
     if not report.applied:
         return ""
+    if turn.cv_data:  # a javítás az adatba is: a következő kör onnan dolgozik
+        data = CvData.model_validate(turn.cv_data)
+        for item in report.applied:
+            if item.original and item.corrected and "…" not in item.original:
+                data = replace_in_data(data, item.original, item.corrected)
+        turn.cv_data = data.model_dump()
     shown = "; ".join(f"„{item.original}” → „{item.corrected}”" for item in report.applied[:4])
     more = f", és még {len(report.applied) - 4}" if len(report.applied) > 4 else ""
     return f"A nyelvi ellenőr {len(report.applied)} helyesírási vagy írásjelhibát javított: {shown}{more}."
