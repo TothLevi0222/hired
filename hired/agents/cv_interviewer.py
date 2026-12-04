@@ -1111,6 +1111,7 @@ async def chat_turn(llm: LLM, messages: list[CvChatMessage], cv_markdown: str) -
         )
     turn.cv_markdown = _finish(turn.cv_markdown)
     _close(turn, messages)
+    _break_loop(turn, messages)
     question = date_question(messages[-1].text) if messages[-1].role == "user" else ""
     if question:  # a lezárás is várjon: előbb tisztázzuk az időszakot
         turn.done, turn.reply = False, question
@@ -1131,6 +1132,21 @@ def date_question(text: str) -> str:
         if int(end) < int(start):
             return f"A(z) „{start}–{end}” időszaknál a vége korábbi, mint a kezdete. Melyik a helyes?"
     return ""
+
+
+def _break_loop(turn: CvChatTurn, messages: list[CvChatMessage]) -> None:
+    """Hurok ellen: ha a felhasználó kétszer egymás után kihagyott („nincs”, „nincs több”), a modell
+    kérdése helyett az első hiányzó téma alapkérdése jön, helyes témacímkével – így a következő kihagyás
+    is a jó témához számít. (Éles mérésen a modell rossz címkével ugyanazt kérdezte újra és újra.)"""
+    if turn.done or turn.topic == DONE:
+        return
+    answers = [message.text for message in messages if message.role == "user"]
+    if len(answers) < 2 or not all(SKIP.match(a) and not FINISH.match(a) for a in answers[-2:]):
+        return
+    missing = missing_topics(messages, turn.cv_markdown)
+    if missing:
+        turn.topic = missing[0]
+        turn.reply = next(question for topic, _h, question in TOPICS if topic == missing[0])
 
 
 def _close(turn: CvChatTurn, messages: list[CvChatMessage]) -> None:

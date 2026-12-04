@@ -350,6 +350,18 @@ def test_hungarian_conventions_and_language_level_table():
     assert ("term", "B2") in unconfirmed("## Nyelvek\n- Angol – B2\n", "angol, elég jól beszélem")
 
 
+@pytest.mark.anyio
+async def test_two_skips_in_a_row_move_on_to_the_next_missing_topic():
+    """Éles mérés: a modell rossz címkével ugyanazt kérdezte, a „nincs több” rossz témához számított."""
+    stuck = _NeverDone("# Kiss Anna\nanna@example.com\n")
+    messages = MESSAGES + [
+        CvChatMessage(role="bot", text="Milyen cégnél?", topic="elerhetoseg"), CvChatMessage(role="user", text="nincs több"),
+        CvChatMessage(role="bot", text="Milyen cégnél?", topic="elerhetoseg"), CvChatMessage(role="user", text="nincs több"),
+    ]
+    turn, _ = await chat_turn(stuck, messages, "# Kiss Anna\nanna@example.com\n")
+    assert turn.topic == "cel" and turn.reply == "Milyen munkát vagy pozíciót keresel?"
+
+
 def test_progress_and_skipped_topics_are_counted_by_code():
     messages = [
         CvChatMessage(role="bot", text="Neved?", topic="nev"), CvChatMessage(role="user", text="Kiss Anna"),
