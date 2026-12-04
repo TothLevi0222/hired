@@ -1012,7 +1012,28 @@ function setupCvChat(onUse) {
   const dialog = $("cv-chat-dialog");
   // done: a bot szerint kész az önéletrajz. Betölteni és letölteni csak akkor lehet, ha a felhasználó
   // a kész önéletrajzot kifejezetten jóváhagyta; ha utána bármi változik, a jóváhagyás elvész.
-  const chat = { messages: [], cv: "", data: {}, busy: false, started: false, done: false, progress: "" };
+  const chat = { messages: [], cv: "", data: {}, busy: false, started: false, done: false, progress: "", saved: false };
+  // A beszélgetés csak ebben a böngészőben marad meg (localStorage), a szerver nem tárol semmit.
+  const STORE = "hired.cvChat";
+  const persist = () => {
+    try {
+      const { messages, cv, data, done, progress, saved } = chat;
+      localStorage.setItem(STORE, JSON.stringify({ messages, cv, data, done, progress, saved }));
+    } catch { /* tele a tároló, vagy tiltott: a beszélgetés így is megy, csak nem marad meg */ }
+  };
+  const forget = () => { try { localStorage.removeItem(STORE); } catch { /* nincs mit törölni */ } };
+  const friendly = (error) => {
+    const text = String(error?.message || error || "");
+    if (/failed to fetch|networkerror|load failed/i.test(text)) {
+      return "Nem érem el a HIRED-et: a program nem fut, vagy megszakadt a kapcsolat. A válaszod a beviteli " +
+        "mezőben maradt – indítsd újra a HIRED-et, és küldd el újra.";
+    }
+    if (/^Hiba \(5\d\d\)/.test(text)) {
+      return "A HIRED belső hibát jelzett. A válaszod a beviteli mezőben maradt – küldd el újra; ha nem megy, " +
+        "kezdd újra a beszélgetést.";
+    }
+    return `${text} A válaszod a beviteli mezőben maradt – javítsd, és küldd el újra.`;
+  };
 
   const addBubble = (role, text) => {
     const bubble = el("div", `chat-msg ${role}`);
@@ -1064,8 +1085,10 @@ function setupCvChat(onUse) {
       chat.data = turn.cv_data || {};
       chat.done = Boolean(turn.done);
       chat.progress = turn.progress || "";
+      chat.saved = false;  // új tartalom: még nincs letöltve
       $("cv-chat-note").textContent = turn.note || "";
       showCv();
+      persist();
     } catch (error) {
       typing.remove();
       // A sikertelen válasz ne maradjon a beszélgetésben: így újraküldhető.
@@ -1075,7 +1098,7 @@ function setupCvChat(onUse) {
       } else {
         chat.started = false;  // az üdvözlés sem jött meg: a következő megnyitáskor újrapróbáljuk
       }
-      $("cv-chat-note").textContent = error.message;
+      addBubble("bot error", friendly(error));
     } finally {
       setBusy(false);
       $("cv-chat-text").focus();
@@ -1087,6 +1110,9 @@ function setupCvChat(onUse) {
     chat.cv = "";
     chat.data = {};
     chat.done = false;
+    chat.progress = "";
+    chat.saved = false;
+    forget();
     $("cv-chat-log").replaceChildren();
     $("cv-chat-note").textContent = "";
     showCv();
@@ -1094,10 +1120,35 @@ function setupCvChat(onUse) {
     step();
   };
 
+  // Mentett beszélgetés visszatöltése (ugyanebben a böngészőben, újratöltés vagy bezárás után).
+  const restore = () => {
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(STORE) || "null"); } catch { saved = null; }
+    if (!saved?.messages?.length) return false;
+    Object.assign(chat, saved, { busy: false, started: true });
+    $("cv-chat-log").replaceChildren();
+    for (const message of chat.messages) addBubble(message.role, message.text);
+    showCv();
+    return true;
+  };
+
   $("cv-chat-open").addEventListener("click", () => {
     dialog.showModal();
-    if (!chat.started) start();
+    if (!chat.started && !restore()) start();
     else $("cv-chat-text").focus();
+  });
+  $("cv-chat-forget").addEventListener("click", () => {
+    if (chat.busy) return;
+    if (!confirm("Törlöd a beszélgetést és az önéletrajzot ebből a böngészőből? Ez nem vonható vissza.")) return;
+    forget();
+    start();
+  });
+  // Figyelmeztetés bezáráskor, ha van önéletrajz, de még nincs letöltve vagy betöltve.
+  window.addEventListener("beforeunload", (event) => {
+    if (chat.cv.trim() && !chat.saved) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
   });
   $("cv-chat-close").addEventListener("click", () => dialog.close());
   $("cv-chat-reset").addEventListener("click", () => {
@@ -1121,19 +1172,24 @@ function setupCvChat(onUse) {
     }
   });
   $("cv-chat-approve").addEventListener("change", syncApproval);
+  const markSaved = () => { chat.saved = true; persist(); };
   $("cv-chat-pdf").addEventListener("click", () => {
-    if (approved()) printDocument(chat.cv, documentTitle("Önéletrajz", chat.cv));
+    if (!approved()) return;
+    printDocument(chat.cv, documentTitle("Önéletrajz", chat.cv));
+    markSaved();
   });
   $("cv-chat-docx").addEventListener("click", async () => {
     if (!approved()) return;
     try {
       await downloadDocx("oneletrajz.docx", chat.cv, documentTitle("Önéletrajz", chat.cv));
+      markSaved();
     } catch (error) {
-      $("cv-chat-note").textContent = error.message;
+      $("cv-chat-note").textContent = friendly(error);
     }
   });
   $("cv-chat-use").addEventListener("click", () => {
     if (!approved()) return;
+    markSaved();
     dialog.close();
     onUse(chat.cv);
   });

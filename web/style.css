@@ -686,6 +686,7 @@ td.pending { color: var(--label-3); }
 .chat-msg.bot { align-self: flex-start; background: var(--bubble); color: var(--label); border-bottom-left-radius: 6px; }
 .chat-msg.user { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 6px; }
 .chat-msg.typing { color: var(--label-2); letter-spacing: 2px; animation: blink 1.2s ease-in-out infinite; }
+.chat-msg.error { border: 1px solid var(--bad, #d14343); }
 .chat-input { display: flex; gap: 8px; align-items: flex-end; margin-top: 12px; }
 .chat-input textarea {
   flex: 1; resize: vertical; min-height: 40px; margin-top: 0; padding: 9px 14px; border-radius: 20px; font-size: 15px;
