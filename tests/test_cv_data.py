@@ -48,6 +48,49 @@ def test_verbatim_lines_stay_verbatim():
     assert cv_data.render(cv_data.parse(md)) == md.replace("nyelvvizsga,", "nyelvvizsga (B2),")
 
 
+USER = [
+    "Szőke Éva",
+    "Frontend fejlesztő állást keresek, szeretek felületeket építeni.",
+    "eva.szoke@example.com, 06301234567, Szeged",
+    "SZTE programtervező informatikus BSc, 2021-2024",
+    "Diákmunka a Tescóban 2022 nyarán, pénztáros voltam, kasszáztam és árut pakoltam",
+    "Szakdolgozat: webshop React-tal, a kosár és a fizetés oldalt én csináltam",
+    "React, JavaScript, HTML, CSS, Git",
+    "angol B2",
+]
+
+
+def test_verify_keeps_the_fact_when_only_the_wording_is_bad():
+    """Éles mérés: „Informatikus tanulmányokat képez a Debreceni Egyetem” – a rossz mondattal együtt az
+    iskola is kiesett. Mezőnként: a rossz pont kiesik, a tétel (iskola, szak, évek) marad."""
+    data = CvData(
+        name="Szőke Éva", name_src=[1],
+        education=[CvItem(title="Programtervező informatikus BSc", org="SZTE", start="2021", end="2024",
+                          bullets=["Kiváló eredménnyel, ösztöndíjasként végzett"], src=[4])],
+        experience=[CvItem(title="Pénztáros", org="Tesco", start="2022 nyara",
+                           bullets=["Pénztárgép kezelése és az áru kipakolása", "Új kollégák betanítása"], src=[5])],
+        projects=[CvItem(title="Szakdolgozat – webshop", bullets=["A Tesco webshopjának fejlesztése React-tal"], src=[6])],
+        skills=[CvItem(title="Vezetői készségek", bullets=["React", "Git", "Kubernetes"], src=[7])],
+        languages=[CvItem(title="Angol", level="C1", src=[8])],
+    )
+    out, found = cv_data.verify(data, USER)
+    assert out.education[0].org == "SZTE" and out.education[0].bullets == []
+    assert out.experience[0].bullets == ["Pénztárgép kezelése és az áru kipakolása"]
+    assert out.projects[0].bullets == []  # két külön válasz neve egy állításban
+    assert out.skills[0].title == "" and out.skills[0].bullets == ["React", "Git"]
+    assert out.languages == [CvItem(title="Angol", src=[8])]  # a szint nem az övé, a nyelv igen
+    assert {"Kubernetes", "C1"} <= {text for _k, text in found}
+
+
+def test_merge_keeps_verified_items_the_model_dropped():
+    previous = CvData(education=[CvItem(title="BSc", org="SZTE", start="2021", end="2024")],
+                      skills=[CvItem(bullets=["React", "Git"])])
+    new = CvData(experience=[CvItem(title="Pénztáros", org="Tesco")], skills=[CvItem(bullets=["React"])])
+    merged = cv_data.merge(previous, new)
+    assert merged.education == previous.education and merged.experience == new.experience
+    assert [s for item in merged.skills for s in item.bullets] == ["React", "Git"]
+
+
 def test_item_heading_without_bullets_is_content():
     """Éles mérés: a felsorolás nélküli tanulmány-tételek („### BSc – SZTE”) kiestek az önéletrajzból."""
     md = "# Kiss Anna\n\n## Tanulmányok\n### BSc – SZTE (2021–2024)\n\n## Projektek\n"

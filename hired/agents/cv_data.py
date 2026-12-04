@@ -17,6 +17,7 @@ import re
 
 from ..models import CvData, CvItem
 from . import cv_interviewer as ci
+from . import fact_checker
 
 # szakasz → (CvData-mező, cím)
 SECTIONS = (
@@ -162,3 +163,138 @@ def parse(markdown: str) -> CvData:
 
 
 _BULLET = re.compile(r"^\s*[-*•+]\s+")
+
+
+# --- tényvédelem mezőnként ---------------------------------------------------------------------
+
+
+class _Sources:
+    """A felhasználó üzenetei (1-től számozva). Egy mezőt előbb a megjelölt forrásüzenetei alapján
+    ellenőrzünk; ha ott nem igazolható, a teljes szöveg alapján (így a védelem legalább olyan erős,
+    mint üzenetek nélkül, de a forrás pontosabb)."""
+
+    def __init__(self, user_messages: list[str]) -> None:
+        self.messages = user_messages
+        text = "\n".join(user_messages)
+        self.all = text + "\n" + " ".join(sorted(ci.exam_levels(text)))
+
+    def cited(self, src: list[int]) -> str:
+        texts = [self.messages[i - 1] for i in src if isinstance(i, int) and 1 <= i <= len(self.messages)]
+        text = "\n".join(texts)
+        return text + "\n" + " ".join(sorted(ci.exam_levels(text))) if text else ""
+
+    def check(self, markdown: str, src: list[int]) -> list[tuple[str, str]]:
+        cited = self.cited(src)
+        if cited and not ci.unconfirmed(markdown, cited):
+            return []
+        return ci.unconfirmed(markdown, self.all)
+
+
+def _clean(markdown: str, problems: list[tuple[str, str]], prefix: str) -> str:
+    """A hibás rész kivétele egy egysoros mezőből; ami marad, a mező új értéke."""
+    cleaned = ci.remove_unconfirmed(markdown, problems).splitlines()
+    line = next((l for l in cleaned if l.startswith(prefix)), "")
+    return line[len(prefix):].strip(" ,;–-") if line else ""
+
+
+def verify(data: CvData, user_messages: list[str]) -> tuple[CvData, list[tuple[str, str]]]:
+    """Mezőnkénti tényvédelem: ami nem a felhasználótól jön, kiesik – csak az a mező, felsoroláspont vagy
+    tagmondat, a tétel többi része marad. (ellenőrzött adat, kivett elemek)"""
+    sources = _Sources(user_messages)
+    found: list[tuple[str, str]] = []
+    out = data.model_copy(deep=True)
+
+    def field(markdown: str, src: list[int], prefix: str, value: str) -> str:
+        if not value.strip():
+            return ""
+        problems = sources.check(markdown, src)
+        if not problems:
+            return value.strip()
+        found.extend(p for p in problems if p not in found)
+        return _clean(markdown, problems, prefix)
+
+    out.name = field(f"# {out.name}", out.name_src, "# ", out.name)
+    out.contacts = [c for c in (field(f"{c}", out.contacts_src, "", c) for c in out.contacts) if c]
+    out.summary = field(f"## Szakmai összefoglaló\n{out.summary}", out.summary_src, "", out.summary)
+    titles = dict(SECTIONS)
+    for name in ("education", "experience", "projects", "other"):
+        kept = []
+        for item in getattr(out, name):
+            section = f"## {titles[name]}\n"
+            item.title = field(f"{section}### {item.title}", item.src, "### ", item.title)
+            item.org = field(f"{section}### {item.org}", item.src, "### ", item.org)
+            item.place = field(f"{section}### {item.place}", item.src, "### ", item.place)
+            item.start = field(f"{section}### {item.start}", item.src, "### ", item.start)
+            item.end = field(f"{section}### {item.end}", item.src, "### ", item.end)
+            # a tétel saját nevei: a cég szavai és a címben lévő technológia/rövidítés
+            names = frozenset(
+                ci._plain(w) for w in ci._WORD.findall(item.org) if w[:1].isupper()
+            ) | frozenset(
+                ci._plain(t) for t in re.findall(r"[\w+#.]+", item.title) if fact_checker._is_distinctive_token(t, first=False)
+            )
+            bullets = []
+            for bullet in item.bullets:
+                value = field(f"{section}- {bullet}", item.src, "- ", bullet)
+                # a tétel nevei és a pont nevei együtt kellett, hogy elhangozzanak
+                if value and ci.unrelated_entities(value, sources.all.splitlines(), names):
+                    found.append(("sentence", value))
+                    value = ""
+                if value:
+                    bullets.append(value)
+            item.bullets = bullets
+            if item.title or item.org or item.bullets:
+                kept.append(item)
+        setattr(out, name, kept)
+    skills = []
+    for item in out.skills:
+        claims = [w for w in ci._WORD.findall(item.title) if any(ci._plain(w).startswith(r) for r in ci.CLAIM_ROOTS)]
+        if claims and not all(ci._Said(sources.all).has_root(next(r for r in ci.CLAIM_ROOTS if ci._plain(w).startswith(r))) for w in claims):
+            found.append(("claim", item.title))
+            item.title = ""  # „Vezetői készségek:” – a csoportcím sem lehet új tulajdonság
+        item.bullets = [v for v in (field(f"## Készségek\n- {s}", item.src, "- ", s) for s in item.bullets) if v]
+        if item.bullets:
+            skills.append(item)
+    out.skills = skills
+    languages = []
+    for item in out.languages:
+        line = " – ".join(p for p in (item.title, item.level) if p)
+        problems = sources.check(f"## Nyelvek\n- {line}", item.src)
+        if problems:
+            found.extend(p for p in problems if p not in found)
+            item.level = ""  # a szint esik ki; ha a nyelv maga sem a felhasználótól jön, az egész
+            if sources.check(f"## Nyelvek\n- {item.title}", item.src):
+                continue
+        if item.title:
+            languages.append(item)
+    out.languages = languages
+    return out, found
+
+
+def _same_item(a: CvItem, b: CvItem) -> bool:
+    for x, y in ((a.org, b.org), (a.title, b.title)):
+        x, y = ci._plain(x).strip(), ci._plain(y).strip()
+        if x and y and (x == y or x in y or y in x):
+            return True
+    return False
+
+
+def merge(previous: CvData, new: CvData) -> CvData:
+    """A már ellenőrzött adat nem veszhet el attól, hogy a modell egy körben kihagyja: az előző körben
+    meglévő, az újban hiányzó tétel visszakerül. (A törlés kérése ritka; betöltés után a szövegmezőben
+    bármi törölhető.)"""
+    out = new.model_copy(deep=True)
+    for scalar in ("name", "summary"):
+        if not getattr(out, scalar).strip() and getattr(previous, scalar).strip():
+            setattr(out, scalar, getattr(previous, scalar))
+            setattr(out, f"{scalar}_src", getattr(previous, f"{scalar}_src"))
+    known = {ci._plain(c) for c in out.contacts}
+    out.contacts += [c for c in previous.contacts if ci._plain(c) not in known]
+    for name in ("education", "experience", "projects", "other", "languages"):
+        items = getattr(out, name)
+        items += [p for p in getattr(previous, name) if not any(_same_item(p, n) for n in items)]
+    have = {ci._plain(s) for item in out.skills for s in item.bullets}
+    for item in previous.skills:
+        lost = [s for s in item.bullets if ci._plain(s) not in have]
+        if lost:
+            out.skills.append(CvItem(title=item.title, bullets=lost, src=item.src))
+    return out

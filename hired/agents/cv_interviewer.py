@@ -556,6 +556,21 @@ def _strict_text(line: str, section: str) -> str | None:
     return rest if colon and len(label.split()) <= 4 else body
 
 
+def unrelated_entities(text: str, user_lines: list[str], extra: frozenset[str] = frozenset()) -> bool:
+    """A szöveg nevei és technológiái (legalább kettő) sosem hangzottak el együtt egy felhasználói sorban:
+    két külön válaszból összerakott állítás („A Tesco webshopjának React-alapú fejlesztése”). Az extra a
+    tétel saját nevei (cég, technológia), ékezet nélkül."""
+    entities = _entities(text) | extra
+
+    def mentioned(entity: str, user_line: str) -> bool:
+        return any(
+            plain == entity or (len(plain) >= 3 and (plain.startswith(entity) or entity.startswith(plain)))
+            for plain in map(_plain, _WORD.findall(user_line))
+        )
+
+    return len(entities) >= 2 and not any(all(mentioned(e, line) for e in entities) for line in user_lines)
+
+
 _CORRECTION = re.compile(r"\bnem\s+(?:az?\s+)?(.{2,60}?)[,;]?\s+hanem\s+(?:az?\s+)?(.{2,60}?)(?:[.!?]|$)", re.I | re.M)
 
 
@@ -754,14 +769,7 @@ def unconfirmed(cv_markdown: str, user_text: str) -> list[tuple[str, str]]:
         if (_BULLET_LINE.match(line) or (heading and len(heading.group(1)) == 3)) and not re.search(
             r"összefoglal|készség|kompetenc|nyelv", section, re.I
         ):
-            entities = _entities(body)
-            def mentioned(entity: str, user_line: str) -> bool:
-                return any(
-                    plain == entity or (len(plain) >= 3 and (plain.startswith(entity) or entity.startswith(plain)))
-                    for plain in map(_plain, _WORD.findall(user_line))
-                )
-
-            if len(entities) >= 2 and not any(all(mentioned(e, ul) for e in entities) for ul in user_lines):
+            if unrelated_entities(body, user_lines):
                 add("sentence", body.strip(" .;"))
         for word in retracted:
             if re.search(rf"(?<!\w){re.escape(word)}", line, re.I):
