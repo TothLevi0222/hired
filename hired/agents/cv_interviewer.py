@@ -179,8 +179,9 @@ class AccentedText(BaseModel):
 
 
 # Időkeret egy körre (mp). A szerver ennél kicsit tovább vár (CV_CHAT_TIMEOUT).
-FIRST_CALL_TIMEOUT = 60.0
-TURN_BUDGET = 95.0  # ékezetesítés (15) + modellhívás (60) + a végén nyelvi ellenőrzés (20)
+# Éles mérésen egy kör átlagosan 5–12 mp; a beragadt szolgáltatónál 45 mp után a szabályalapú kérdező folytatja.
+FIRST_CALL_TIMEOUT = 45.0
+TURN_BUDGET = 80.0  # ékezetesítés (15) + modellhívás (45) + a végén nyelvi ellenőrzés (20)
 # Az utolsó kör nyelvi ellenőrzésére legfeljebb ennyit várunk.
 PROOFREAD_TIMEOUT = 20.0
 # Az ékezet nélkül beírt válasz ékezetesítésére legfeljebb ennyit várunk (utána az eredeti marad).
