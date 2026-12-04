@@ -1122,8 +1122,15 @@ def contact_tokens(texts: list[str]) -> dict[str, str]:
 
 
 def mask(text: str, tokens: dict[str, str]) -> str:
+    """Az elérhetőségek helyett helyőrző – a telefonszám bármilyen formában („06 20…”, „+36 20…”), az
+    e-mail és a link kis-nagybetűtől függetlenül (a megjelenített önéletrajzban már egységes a forma)."""
+    phone_tokens = {phone_key(value): token for token, value in tokens.items() if token.startswith("[TEL-")}
+    for start, end, key in reversed(phone_spans(text)):
+        if key in phone_tokens:
+            text = text[:start] + phone_tokens[key] + text[end:]
     for token, value in sorted(tokens.items(), key=lambda kv: -len(kv[1])):
-        text = text.replace(value, token)
+        if not token.startswith("[TEL-"):
+            text = re.sub(re.escape(value), token, text, flags=re.IGNORECASE)
     return text
 
 
@@ -1237,12 +1244,10 @@ async def chat_turn(
     cv_markdown = cvd.render(previous) if cv_data else cv_markdown
     still_missing = missing_topics(messages, cv_markdown)
     masked_messages = [m.model_copy(update={"text": mask(m.text, tokens)}) for m in messages]
-    masked_previous = previous
-    for token, value in tokens.items():
-        masked_previous = replace_in_data(masked_previous, value, token)
     inputs = {
         "conversation": _numbered(masked_messages),
-        "cv_draft": masked_previous.model_dump_json(exclude_defaults=True) if cv_markdown.strip() else "(még üres)",
+        # az előző önéletrajzban a forma már egységes: a helyőrzés formától független (mask)
+        "cv_draft": mask(previous.model_dump_json(exclude_defaults=True), tokens) if cv_markdown.strip() else "(még üres)",
         # a kód számolja: ezekről ne kérdezz újra / ezek vannak még hátra
         "covered_topics": ", ".join(t for t in TOPIC_IDS if t not in still_missing) or "(egyik sem)",
         "missing_topics": ", ".join(still_missing) or "(egyik sem – kérdezz rá, van-e még valami, vagy zárd le)",
