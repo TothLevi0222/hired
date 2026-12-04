@@ -2,11 +2,20 @@
 
 Mi változott és mikor, a legújabb felül. A „Folyamatban” rész a még nem commitolt munkát mutatja, a dátumos részek a git-előzményekből készülnek (zárójelben a commit).
 
-_Utolsó frissítés: 2026-12-02 22:29_
+_Utolsó frissítés: 2026-12-04 14:55_
 
 ## Folyamatban (még nincs commitolva)
 
 Jelenleg nincs.
+
+## 2026-12-04
+
+- **Önéletrajz-interjú, okosabb kérdezés** (`113ccd7`, `13b236a`, `6647e0d`, `1432615`): a lefedett témákat a kód számolja, a felület „x/9 téma” haladást mutat; a „nincs több” csak az adott kérdést hagyja ki, nem zárja le az interjút; lezárás előtt a bot felsorolja a hiányzó témákat. Körönként egy kérdés, ellentmondásnál és fordított időszaknál („2021–2019”) visszakérdez. A „nem X, hanem Y” javítás csak az érintett részt cseréli. Egységes dátumforma, fordított időrend; nyelvvizsga → KER-szint rögzített táblázatból (alapfok B1, középfok B2, felsőfok C1).
+- **Tényvédelem tagmondatonként** (`2e1c463`): a megfogalmazás szabad, minden más tartalmas szó csak a felhasználótól jöhet; csak a hibás tagmondat kerül ki, és a chat rá is kérdez („Kivettem, hogy …”). A visszavont adat nem maradhat bent. Tényvédelmi korpusz: átcsúszás 10/20 → 0/20.
+  Tesztek: 389 → 395.
+
+- **Mérőkészlet az önéletrajz-interjúhoz** (`25f161c`, `dac5e20`; fejlesztői eszköz, a felhasználói működés nem változott): a `hired/cv_eval.py` kilenc szkriptelt felhasználótípust beszéltet végig a valódi `/api/cv/chat` végponton (egyetemista, friss diplomás, tapasztalt, pályaváltó, ékezet nélküli, több téma egy válaszban, ellentmondás, javítás, promptinjekció). Méri a kitalált elemeket, a hiányzó tényeket, a kódszintű törléseket, a körök számát, a témalefedést, a lezárást, az újra- és visszakérdezést, és egy tényvédelmi korpuszon a téves riasztást és az átcsúszást. Futtatás: `uv run python -m hired.cv_eval` (mock), `--live` (éles), `--save NÉV`. Az alapvonalak a `docs/cv_eval/` mappában vannak (egy mock és két éles).
+  Új teszt: `tests/test_cv_eval.py` (4 teszt: a mock eredménye és a korpusz nem romolhat az alapvonalhoz képest). Új végpont, környezeti változó és függőség nincs. Tesztek: 385 → 389.
 
 ## 2026-12-02
 

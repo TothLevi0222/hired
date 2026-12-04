@@ -144,14 +144,16 @@ hired/
   interviews.py      interjúfigyelő: háttérfigyelés, átütemezés/lemondás, naptárfeed (.ics), Google Naptár-link
   docx_export.py     Word-letöltés (Markdown → .docx)
   evaluate.py        mérhető kiértékelés és promptinjekció-teszt (mock vagy éles)
+  cv_eval.py         az önéletrajz-interjú mérőkészlete: szkriptelt felhasználók a valódi végponton (mock vagy éles)
   browser.py         oldal megnyitása (Playwright vagy HTTP), pillanatkép; SSRF-védelem (minden kérés és átirányítás ellenőrzése), robots.txt
   cv_parser.py       önéletrajz beolvasása adatvesztés nélkül; PDF (kéthasábos is) és Word (.docx) → Markdown
   server.py          FastAPI: REST + élő eseményfolyam (SSE), méretkorlátok, Host-ellenőrzés
 web/                 a felület (sima HTML/CSS/JS, build nélkül)
 data/demo/           tíz kitalált önéletrajz (informatika, egészségügy, mérnöki, szakmunka, kereskedelem, pénzügy, oktatás), demó-postafiók, demó interjú-postafiók, elmentett hirdetések
-tests/               385 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
+tests/               395 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
 beadas/              a kurzus leadandó anyagai, leadásonként egy mappában
-docs/                VALTOZASNAPLO.md – mi változott és mikor, a legújabb felül
+docs/                VALTOZASNAPLO.md – mi változott és mikor, a legújabb felül; MUKODES_JEGYZET.md – mi működik most és hogyan;
+                     cv_eval/ – az önéletrajz-interjú mérőkészletének alapvonalai (mock és éles)
 ```
 
 A folyamat: **állásfelderítő → hirdetéselemző → illesztő** egyszer fut, utána **író → tényellenőr + HR-kritikus** hurokban (a tényellenőr és a kritikus egyszerre fut; a kritikus a tényellenőrzés előtti tervezetet pontozza), legfeljebb 3 körig, vagy amíg az összpontszám el nem éri a 8-at. Az összpontszámot a kód számolja a szempontok átlagából, nem a modell.
