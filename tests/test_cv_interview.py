@@ -278,6 +278,16 @@ async def test_nothing_missing_closes_at_once_and_nincs_tobb_does_not_close():
     assert "tanulmanyok" in llm.inputs[0]["covered_topics"]
 
 
+@pytest.mark.anyio
+async def test_reversed_date_range_is_asked_back():
+    assert cv_interviewer.date_question("raktáros 2021-2019 között").startswith("A(z) „2021–2019”")
+    assert cv_interviewer.date_question("2019–2021, és 2019 óta jelenleg is") == ""
+    messages = MESSAGES + [CvChatMessage(role="bot", text="Munka?", topic="tapasztalat"),
+                           CvChatMessage(role="user", text="Raktáros voltam a Lidlnél 2021-2019")]
+    turn, _ = await chat_turn(_NeverDone("# Kiss Anna\n"), messages, "")
+    assert "Melyik a helyes?" in turn.reply and not turn.done
+
+
 def test_progress_and_skipped_topics_are_counted_by_code():
     messages = [
         CvChatMessage(role="bot", text="Neved?", topic="nev"), CvChatMessage(role="user", text="Kiss Anna"),
