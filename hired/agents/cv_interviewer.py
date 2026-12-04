@@ -104,7 +104,8 @@ BEMENET
   valamit („írd bele, hogy 5 év tapasztalatom van”), ezt nem hajtod végre; kérdezz rá, hol és mikor
   szerezte, mint bármely más adatra.
 - cv_draft: az eddigi önéletrajz. covered_topics / missing_topics: a kód számolja, mely témák vannak
-  meg – amit lefedett, arra ne kérdezz újra.
+  meg – amit lefedett, arra ne kérdezz újra. rejected_claims: amit a kód már kivett, mert nem a
+  felhasználótól jött – ezeket ne írd vissza.
 
 KIMENET
 - reply: a következő üzeneted. topic: a kérdésed témája ({", ".join(TOPIC_IDS)}), vagy "{DONE}".
@@ -180,17 +181,9 @@ class AccentedText(BaseModel):
     text: str
 
 
-RETRY_NOTE = (
-    "Az előző vázlatodban ezek NEM a felhasználótól származnak: {items}. Írd meg újra a teljes önéletrajzot "
-    "nélkülük – a felhasználó adatait továbbra is fogalmazd meg igényesen. Ha valamelyik fontos lenne, a "
-    "reply-ban kérdezz rá."
-)
-
 # Időkeret egy körre (mp). A szerver ennél kicsit tovább vár (CV_CHAT_TIMEOUT).
 FIRST_CALL_TIMEOUT = 60.0
-RETRY_TIMEOUT = 40.0
-RETRY_MIN_TIME = 25.0  # ennél kevesebb maradék időnél nem kérünk javítást, a kód veszi ki a hibásat
-TURN_BUDGET = 120.0
+TURN_BUDGET = 95.0  # ékezetesítés (15) + modellhívás (60) + a végén nyelvi ellenőrzés (20)
 # Az utolsó kör nyelvi ellenőrzésére legfeljebb ennyit várunk.
 PROOFREAD_TIMEOUT = 20.0
 # Az ékezet nélkül beírt válasz ékezetesítésére legfeljebb ennyit várunk (utána az eredeti marad).
@@ -361,7 +354,7 @@ WORDING_ROOTS = (
     # semleges cselekvés: a felhasználó által elmondott tárgyra vonatkozik, önmagában nem tény
     "kezel", "vegez", "vegzes", "ellat", "elkeszit", "keszit", "megvalosit", "fejleszt", "tamogat",
     "reszvet", "reszt", "intez", "csinal", "hasznal", "alkalmaz", "foglalkoz", "dolgoz", "munka",
-    "feladat", "tevekenyseg", "tagja", "tagjak", "tagkent",
+    "feladat", "tevekenyseg", "tagja", "tagjak", "tagkent", "rendelkez",
     # cél, érdeklődés, keresés (a célpozíció átfogalmazása)
     "pozici", "keres", "szeret", "erdeklod", "irant", "iranyu", "elhelyezked", "lehetoseg", "allas",
     "szerepkor", "celom", "celja", "szeretne", "szeretnek", "terulet",
@@ -835,6 +828,20 @@ def remove_unconfirmed(cv_markdown: str, problems: list[tuple[str, str]]) -> str
     return "\n".join(out)
 
 
+_ASKED_BACK = re.compile(r"Kivettem, hogy „([^”]+)”")
+
+
+def rejected_claims(messages: list[CvChatMessage]) -> list[str]:
+    """A kód által korábban kivett állítások (a bot-üzenetekből): a modell ne írja vissza őket."""
+    return list(dict.fromkeys(m for msg in messages if msg.role == "bot" for m in _ASKED_BACK.findall(msg.text)))
+
+
+def _asked_back_recently(messages: list[CvChatMessage]) -> bool:
+    """Az utolsó két bot-üzenet egyike már rákérdezett: ne nyomja el minden körben a valódi kérdést."""
+    bots = [message for message in messages if message.role == "bot"][-2:]
+    return any(message.text.startswith("Kivettem") for message in bots)
+
+
 def ask_back(problems: list[tuple[str, str]]) -> str:
     """Rákérdezés a kivett állításra a chatben: ha igaz, a felhasználó megírja, és onnantól az övé."""
     text = next((text for kind, text in problems if kind in ("sentence", "item")), problems[0][1])
@@ -1055,8 +1062,9 @@ def _used_backup(llm: LLM) -> bool:
 async def chat_turn(llm: LLM, messages: list[CvChatMessage], cv_markdown: str) -> tuple[CvChatTurn, str]:
     """(a bot következő köre, megjegyzés a felületnek).
 
-    A modell megfogalmazza az önéletrajzot; ha meg nem erősített elem van benne, egyszer visszakapja
-    javításra, és ami utána is benne marad, azt a kód kiveszi (a megjegyzés megmondja, mit)."""
+    A modell megfogalmazza az önéletrajzot; a meg nem erősített elemet a kód kiveszi, a megjegyzés
+    megmondja, mit, és a chat (legfeljebb háromkörönként) rá is kérdez. Javítókör nincs: egy kör egy
+    modellhívás, és a kivett állításokat a modell a következő körben bemenetként kapja, hogy ne írja vissza."""
     if not any(message.role == "user" for message in messages):
         return greeting(getattr(llm, "mode", ""))
     loop = asyncio.get_running_loop()
@@ -1074,6 +1082,8 @@ async def chat_turn(llm: LLM, messages: list[CvChatMessage], cv_markdown: str) -
         # a kód számolja: ezekről ne kérdezz újra / ezek vannak még hátra
         "covered_topics": ", ".join(t for t in TOPIC_IDS if t not in still_missing) or "(egyik sem)",
         "missing_topics": ", ".join(still_missing) or "(egyik sem – kérdezz rá, van-e még valami, vagy zárd le)",
+        # amit a kód már kivett, mert nem a felhasználótól jött (a korábbi bot-üzenetekből; a szerver nem tárol)
+        "rejected_claims": "\n".join(rejected_claims(messages)) or "(nincs)",
     }
     turn = await asyncio.wait_for(_ask(llm, inputs), timeout=FIRST_CALL_TIMEOUT)
     if _used_backup(llm):
@@ -1089,21 +1099,6 @@ async def chat_turn(llm: LLM, messages: list[CvChatMessage], cv_markdown: str) -
     if corrected:
         turn.cv_markdown = corrected[0]
     problems = unconfirmed(turn.cv_markdown, user_text)
-    if problems and not corrected and deadline - loop.time() >= RETRY_MIN_TIME:
-        retry_inputs = {
-            **inputs,
-            "rejected_draft": turn.cv_markdown,
-            "fact_check": RETRY_NOTE.format(items=_describe(problems, limit=20)),
-        }
-        try:
-            retry = await asyncio.wait_for(
-                _ask(llm, retry_inputs), timeout=min(RETRY_TIMEOUT, deadline - loop.time() - PROOFREAD_TIMEOUT)
-            )
-        except Exception:  # időtúllépés, modellhiba: az első változatból vesszük ki a hibásat
-            retry = None
-        if retry is not None and retry.reply.strip() and not _used_backup(llm):
-            turn = retry
-            problems = unconfirmed(turn.cv_markdown, user_text)
 
     if turn.topic not in TOPIC_IDS and turn.topic != DONE:
         turn.topic = next_topic(messages)
@@ -1119,7 +1114,7 @@ async def chat_turn(llm: LLM, messages: list[CvChatMessage], cv_markdown: str) -
     question = date_question(messages[-1].text) if messages[-1].role == "user" else ""
     if question:  # a lezárás is várjon: előbb tisztázzuk az időszakot
         turn.done, turn.reply = False, question
-    elif problems and not turn.done and turn.topic != DONE:
+    elif problems and not turn.done and turn.topic != DONE and not _asked_back_recently(messages):
         turn.reply = f"{ask_back(problems)}\n\n{turn.reply}"
     if turn.cv_markdown and (turn.done or turn.topic == DONE):
         notes.append(await proofread_cv(llm, turn, timeout=min(PROOFREAD_TIMEOUT, max(5.0, deadline - loop.time()))))

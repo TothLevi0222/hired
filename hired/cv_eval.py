@@ -284,6 +284,7 @@ class Result:
     fallbacks: int = 0
     cv: str = ""
     typed: str = ""  # a felhasználó begépelt válaszai (újrapontozáshoz)
+    transcript: list[str] = field(default_factory=list)  # „bot[téma]: …” / „user: …” (hibakereséshez)
 
 
 class _User:
@@ -331,6 +332,7 @@ async def run_scenario(client, scenario: Scenario) -> Result:
     turn = (await client.post("/api/cv/chat", json={"messages": [], "cv_markdown": ""})).json()
     while True:
         messages.append({"role": "bot", "text": turn["reply"], "topic": turn["topic"]})
+        result.transcript.append(f"bot[{turn['topic']}{'/kész' if turn['done'] else ''}]: {turn['reply'][:160]}")
         cv = turn["cv_markdown"]
         note = turn.get("note", "")
         if "Kihagytam" in note:  # egyedi elemek: ugyanaz a kivétel minden körben újra szerepelhet
@@ -343,6 +345,7 @@ async def run_scenario(client, scenario: Scenario) -> Result:
         asked.append(turn["topic"])
         answer = user.reply(turn["topic"], first=not typed)
         typed.append(answer)
+        result.transcript.append(f"user: {answer[:100]}")
         messages.append({"role": "user", "text": answer})
         result.rounds += 1
         turn = (await client.post("/api/cv/chat", json={"messages": messages, "cv_markdown": cv})).json()

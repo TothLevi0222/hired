@@ -413,12 +413,19 @@ async def test_faithful_draft_is_kept_and_phone_formatted():
 
 
 @pytest.mark.anyio
-async def test_invented_fact_is_sent_back_for_a_fix():
+async def test_removed_claim_is_asked_once_and_not_written_back():
+    """Egy kör egy modellhívás (nincs javítókör). A kivett állításra a chat rákérdez, a következő körben a
+    modell bemenetként kapja, hogy ne írja vissza, és a rákérdezés nem ismétlődik minden körben."""
     clean = "# Kiss Anna\nanna@example.com · +36 20 123 4567 · Szeged\n"
-    llm = _ScriptedLLM(clean + "\n## Szakmai összefoglaló\nMegbízható, 5 év tapasztalattal.\n", clean)
-    turn, note = await chat_turn(llm, MESSAGES, "")
-    assert turn.cv_markdown == clean and note == ""
-    assert len(llm.inputs) == 2 and "megbízható" in llm.inputs[1]["fact_check"].lower()
+    llm = _ScriptedLLM(clean + "\n## Szakmai összefoglaló\nMegbízható, 5 év tapasztalattal.\n")
+    turn, _ = await chat_turn(llm, list(MESSAGES), "")
+    assert turn.cv_markdown == clean and len(llm.inputs) == 1
+    assert turn.reply.startswith("Kivettem, hogy „")
+    messages = MESSAGES + [CvChatMessage(role="bot", text=turn.reply, topic=turn.topic),
+                           CvChatMessage(role="user", text="nincs több")]
+    turn, note = await chat_turn(llm, messages, clean)
+    assert "Megbízható" in llm.inputs[-1]["rejected_claims"] or "5" in llm.inputs[-1]["rejected_claims"]
+    assert not turn.reply.startswith("Kivettem") and "nem te mondtad" in note
 
 
 @pytest.mark.anyio
