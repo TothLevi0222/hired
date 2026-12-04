@@ -619,7 +619,7 @@ async def cv_chat(request: CvChatRequest) -> dict:
         turn, note = await cv_interviewer.fallback_turn(
             request.messages, request.cv_markdown, str(exc) or type(exc).__name__
         )
-    response = {**turn.model_dump(), "note": note}
+    response = {**turn.model_dump(), "note": note, "progress": cv_interviewer.progress(request.messages, turn.cv_markdown)}
     # Az ékezet nélkül beírt válasz ékezetes alakja: a böngésző ezt tárolja tovább a beszélgetésben.
     if typed is not None and last.text != typed:
         response["accented_user_text"] = last.text

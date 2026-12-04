@@ -305,6 +305,12 @@ class _User:
         if topic in self.s.followups and topic not in self.followed:
             self.followed.add(topic)
             return self.s.followups[topic]
+        if topic == cv_interviewer.DONE:
+            # a lezáró kérdésre egy valódi felhasználó a még el nem mondott témát pótolja
+            rest = [t for t in self.s.answers if t not in self.given and self.s.answers[t][1]]
+            if rest:
+                self.given.add(rest[0])
+                return self.s.answers[rest[0]][0]
         if topic == cv_interviewer.DONE or all(t in self.given for t in self.s.answers):
             self.finish += 1
             return "kész"
@@ -318,13 +324,16 @@ async def run_scenario(client, scenario: Scenario) -> Result:
     cv = ""
     typed: list[str] = []
     asked: list[str] = []
+    removed: set[str] = set()
     started = time.monotonic()
     turn = (await client.post("/api/cv/chat", json={"messages": [], "cv_markdown": ""})).json()
     while True:
         messages.append({"role": "bot", "text": turn["reply"], "topic": turn["topic"]})
         cv = turn["cv_markdown"]
         note = turn.get("note", "")
-        result.removed += note.count("„") if "Kihagytam" in note else 0
+        if "Kihagytam" in note:  # egyedi elemek: ugyanaz a kivétel minden körben újra szerepelhet
+            removed.update(re.findall(r"„([^”]+)”", note.split("Ha valamelyik")[0]))
+            result.removed = len(removed)
         result.fallbacks += "szabályalapú kérdező" in note or "nem válaszolt" in note
         if turn["done"] or result.rounds >= MAX_ROUNDS:
             result.done = turn["done"]

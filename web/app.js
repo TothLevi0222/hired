@@ -1012,7 +1012,7 @@ function setupCvChat(onUse) {
   const dialog = $("cv-chat-dialog");
   // done: a bot szerint kész az önéletrajz. Betölteni és letölteni csak akkor lehet, ha a felhasználó
   // a kész önéletrajzot kifejezetten jóváhagyta; ha utána bármi változik, a jóváhagyás elvész.
-  const chat = { messages: [], cv: "", busy: false, started: false, done: false };
+  const chat = { messages: [], cv: "", busy: false, started: false, done: false, progress: "" };
 
   const addBubble = (role, text) => {
     const bubble = el("div", `chat-msg ${role}`);
@@ -1030,7 +1030,8 @@ function setupCvChat(onUse) {
     for (const id of ["cv-chat-use", "cv-chat-pdf", "cv-chat-docx"]) $(id).disabled = !ok;
     $("cv-chat-approve").disabled = !(chat.done && !chat.busy && chat.cv.trim());
     $("cv-chat-approve-row").classList.toggle("ready", chat.done && !ok);
-    $("cv-chat-status").textContent = ok ? "Jóváhagyva" : chat.done ? "Kész – nézd át és hagyd jóvá" : "Vázlat – még nincs jóváhagyva";
+    const draft = chat.progress ? `Vázlat · ${chat.progress} téma` : "Vázlat – még nincs jóváhagyva";
+    $("cv-chat-status").textContent = ok ? "Jóváhagyva" : chat.done ? "Kész – nézd át és hagyd jóvá" : draft;
     $("cv-chat-status").classList.toggle("approved", ok);
   };
   const showCv = () => {
@@ -1061,6 +1062,7 @@ function setupCvChat(onUse) {
       addBubble("bot", turn.reply);
       chat.cv = turn.cv_markdown;
       chat.done = Boolean(turn.done);
+      chat.progress = turn.progress || "";
       $("cv-chat-note").textContent = turn.note || "";
       showCv();
     } catch (error) {

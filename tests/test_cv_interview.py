@@ -23,10 +23,10 @@ from hired.agents.cv_interviewer import (
 from hired.mock_llm import MockLLM
 from hired.models import CvChatTurn
 
-ANSWERS = [
+ANSWERS = [  # a témák sorrendjében: név, cél, elérhetőség, …
     "Szőke Éva",
-    "eva.szoke@example.com, 06301234567, Szeged",
     "Junior adatelemző állást keresek. Szeretem a számokat és a rendszerezést.",
+    "eva.szoke@example.com, 06301234567, Szeged",
     "Szegedi Tudományegyetem – gazdaságinformatikus BSc, 2022–2025",
     "nincs",
     "- Szakdolgozat: webshop forgalmi adatainak elemzése Pythonnal\n- Költségvetés-táblázat a diákönkormányzatnak",
@@ -214,6 +214,10 @@ def test_language_level_cannot_move_to_another_language():
     assert found == [("item", "Német: alapfokú nyelvvizsga")]
     assert remove_unconfirmed(cv, found) == "## Nyelvek\n- Angol: B2 – középfokú nyelvvizsga"
     assert unconfirmed("## Nyelvek\n- Angol – B2, középfokú nyelvvizsga\n- Német – alapfok\n", said) == []
+    # egy nyelv leírása vesszővel tagolva is egy nyelvé (korábban téves riasztás volt)
+    said = "angol – B2, középfokú nyelvvizsga"
+    assert unconfirmed("## Nyelvek\n- angol – B2, középfokú nyelvvizsga\n", said) == []
+    assert unconfirmed("## Nyelvek\n- Angol: B2 (középfokú nyelvvizsga)\n", said) == []
 
 
 def test_half_invented_summary_sentence_is_detected():
@@ -226,20 +230,62 @@ def test_half_invented_summary_sentence_is_detected():
     assert ("sentence", sentence) in unconfirmed(cv, SAID)
 
 
-@pytest.mark.anyio
-async def test_saying_done_twice_ends_the_interview():
-    class _NeverDone(_ScriptedLLM):
-        async def structured(self, *, agent, inputs, **_kwargs):
-            if agent == "accent_restorer":
-                return AccentedText(text=inputs["text"])
-            return CvChatTurn(reply="Még valami?", topic="egyeb", cv_markdown="# Kiss Anna\n", done=False)
+class _NeverDone:
+    """„Modell”, amely mindig ugyanazt a vázlatot adja, és sosem zár le magától."""
 
+    mode = model = "test"
+
+    def __init__(self, cv: str) -> None:
+        self.cv, self.inputs = cv, []
+
+    async def structured(self, *, agent, inputs, **_kwargs):
+        if agent == "accent_restorer":
+            return AccentedText(text=inputs["text"])
+        self.inputs.append(inputs)
+        return CvChatTurn(reply="Még valami?", topic="egyeb", cv_markdown=self.cv, done=False)
+
+
+@pytest.mark.anyio
+async def test_done_first_lists_what_is_missing_then_closes():
+    """Lezárás előtt egyszer felsorolja a hiányzó témákat; a következő „kész” után zár."""
     messages = MESSAGES + [CvChatMessage(role="bot", text="Egyéb?", topic="egyeb"), CvChatMessage(role="user", text="kész")]
-    turn, _ = await chat_turn(_NeverDone("# Kiss Anna\n"), list(messages), "")
-    assert not turn.done  # egyszer még kérdezhet
-    messages += [CvChatMessage(role="bot", text="Még valami?", topic="egyeb"), CvChatMessage(role="user", text="kesz")]
-    turn, _ = await chat_turn(_NeverDone("# Kiss Anna\n"), list(messages), "")
+    turn, _ = await chat_turn(_NeverDone("# Kiss Anna\nanna@example.com\n"), list(messages), "")
+    assert not turn.done and turn.topic == "kesz"
+    assert turn.reply.startswith("Mielőtt lezárom") and "tanulmányok" in turn.reply and "név" not in turn.reply
+    messages += [CvChatMessage(role="bot", text=turn.reply, topic="kesz"), CvChatMessage(role="user", text="kesz")]
+    turn, _ = await chat_turn(_NeverDone("# Kiss Anna\nanna@example.com\n"), list(messages), "")
     assert turn.done and turn.topic == "kesz" and "jóváhagy" in turn.reply
+
+
+@pytest.mark.anyio
+async def test_nothing_missing_closes_at_once_and_nincs_tobb_does_not_close():
+    cv = ("# Kiss Anna\nanna@example.com\n\n## Szakmai összefoglaló\nAdatelemző.\n\n## Tanulmányok\n- SZTE\n\n"
+          "## Munkatapasztalat\n- Tesco\n\n## Projektek\n- Webshop\n\n## Készségek\n- Excel\n\n## Nyelvek\n- Angol\n\n"
+          "## Egyéb\n- Önkéntes\n")
+    llm = _NeverDone(cv)
+    # a „nincs több” egy rákérdezésre adott válasz, nem az interjú vége
+    messages = MESSAGES + [
+        CvChatMessage(role="bot", text="Mesélj!", topic="tapasztalat"),
+        CvChatMessage(role="user", text="Adatelemző leszek; SZTE; Tesco; Webshop; Excel; angol; önkéntes"),
+        CvChatMessage(role="bot", text="Van még?", topic="projektek"), CvChatMessage(role="user", text="nincs több"),
+    ]
+    turn, _ = await chat_turn(llm, list(messages), cv)
+    assert not turn.done and turn.reply == "Még valami?"
+    messages[-1] = CvChatMessage(role="user", text="kész")
+    turn, _ = await chat_turn(llm, list(messages), cv)
+    assert turn.done and "jóváhagy" in turn.reply
+    # a modell megkapja, mi van meg és mi hiányzik
+    assert "tanulmanyok" in llm.inputs[0]["covered_topics"]
+
+
+def test_progress_and_skipped_topics_are_counted_by_code():
+    messages = [
+        CvChatMessage(role="bot", text="Neved?", topic="nev"), CvChatMessage(role="user", text="Kiss Anna"),
+        CvChatMessage(role="bot", text="Munka?", topic="tapasztalat"), CvChatMessage(role="user", text="nincs"),
+    ]
+    cv = "# Kiss Anna\nanna@example.com\n\n## Projektek\ntbd\n"
+    assert cv_interviewer.covered_topics(messages, cv) == {"nev", "elerhetoseg", "tapasztalat"}
+    assert cv_interviewer.progress(messages, cv) == "3/9"
 
 
 def test_headings_and_skill_lists_must_use_the_users_words():
@@ -396,7 +442,7 @@ def test_model_failure_keeps_the_written_cv(client, monkeypatch):
     monkeypatch.setattr(server, "llm", _BrokenLLM())
     messages = [{"role": "bot", "text": "Neved?", "topic": "nev"}, {"role": "user", "text": "Kiss Anna"}]
     turn = client.post("/api/cv/chat", json={"messages": messages, "cv_markdown": "# Kiss Anna\n"}).json()
-    assert turn["topic"] == "elerhetoseg" and turn["cv_markdown"] == "# Kiss Anna\n"
+    assert turn["topic"] == "cel" and turn["cv_markdown"] == "# Kiss Anna\n"
     assert "nem válaszolt" in turn["note"]
     # ha még nincs önéletrajz, a válaszok szó szerint kerülnek bele
     turn = client.post("/api/cv/chat", json={"messages": messages}).json()

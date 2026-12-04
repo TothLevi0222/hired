@@ -35,56 +35,48 @@ from ..models import CvChatTurn
 from . import fact_checker, proofreader
 
 # (azonosító, önéletrajz-szakasz, kérdés). A sorrend a beszélgetés sorrendje.
+# (azonosító, önéletrajz-szakasz, kérdés). A sorrend a beszélgetés sorrendje: a célpozíció korán jön,
+# mert ebből derül ki, miről érdemes részletesebben kérdezni.
 TOPICS: list[tuple[str, str, str]] = [
     ("nev", "", "Kezdjük az alapokkal: mi a teljes neved?"),
+    ("cel", "Szakmai összefoglaló", "Milyen munkát vagy pozíciót keresel?"),
     (
         "elerhetoseg",
         "",
-        "Hogyan érhetnek el? Írd meg az e-mail-címedet, a telefonszámodat és a lakóhelyedet "
-        "(a város elég). Ha van LinkedIn-profilod vagy portfóliód, azt is.",
-    ),
-    (
-        "cel",
-        "Szakmai összefoglaló",
-        "Milyen munkát keresel? Írj 1–3 mondatot magadról: mi érdekel, miben vagy jó, mit szeretnél csinálni.",
+        "Hogyan érhetnek el? E-mail, telefon, város – és ha van, LinkedIn vagy portfólió.",
     ),
     (
         "tanulmanyok",
         "Tanulmányok",
-        "Milyen iskolákat végeztél vagy végzel most? Soronként egyet: intézmény, szak vagy végzettség, évek. "
-        "(Például: Szegedi Tudományegyetem – programtervező informatikus BSc, 2022–2025)",
+        "Milyen iskolát végeztél vagy végzel most? Intézmény, szak, évek (pl. SZTE, programtervező "
+        "informatikus BSc, 2022–2025).",
     ),
     (
         "tapasztalat",
         "Munkatapasztalat",
-        "Volt már munkád, szakmai gyakorlatod, diákmunkád vagy önkéntes munkád? Soronként egyet: pozíció, "
-        "hely, időszak, és mit csináltál ott. Ha még nem volt, írd azt, hogy „nincs”.",
+        "Volt már munkád, gyakorlatod vagy diákmunkád? Pozíció, hely, időszak, és mit csináltál. "
+        "Ha nem volt, írd: „nincs”.",
     ),
     (
         "projektek",
         "Projektek",
-        "Vannak projektjeid (iskolai, hobbi, szakdolgozat, verseny)? Soronként egyet, röviden: mi volt, és mi "
-        "volt benne a te részed. Ha nincs, írd azt, hogy „nincs”.",
+        "Van olyan projekted (iskolai, hobbi, szakdolgozat, verseny), amit megmutatnál? Mi volt, és mi volt "
+        "a te részed? Ha nincs, írd: „nincs”.",
     ),
-    (
-        "keszsegek",
-        "Készségek",
-        "Milyen készségeid vannak? Szakmai eszközök, programok, gépek, jogosítvány, és olyanok is, mint a "
-        "csapatmunka vagy a pontosság – vesszővel elválasztva vagy soronként.",
-    ),
-    (
-        "nyelvek",
-        "Nyelvek",
-        "Milyen nyelveken beszélsz, és milyen szinten? (Például: angol – B2, középfokú nyelvvizsga)",
-    ),
+    ("keszsegek", "Készségek", "Milyen programokat, eszközöket, gépeket ismersz? Van jogosítványod?"),
+    ("nyelvek", "Nyelvek", "Milyen nyelveken beszélsz, és milyen szinten? Ha nincs, írd: „nincs”."),
     (
         "egyeb",
         "Egyéb",
-        "Van még valami, amit fontosnak tartasz (díjak, tanfolyamok, önkéntesség, hobbik)? Ha nincs, írd azt, "
-        "hogy „kész”.",
+        "Van még valami fontos – önkéntesség, tanfolyam, díj, hobbi? Ha nincs, írd: „nincs”.",
     ),
 ]
 TOPIC_IDS = [topic for topic, _, _ in TOPICS]
+TOPIC_LABELS = {
+    "nev": "név", "cel": "célpozíció", "elerhetoseg": "elérhetőség", "tanulmanyok": "tanulmányok",
+    "tapasztalat": "munkatapasztalat", "projektek": "projektek", "keszsegek": "készségek",
+    "nyelvek": "nyelvek", "egyeb": "egyéb",
+}
 DONE = "kesz"
 
 GREETING = (
@@ -297,6 +289,29 @@ _STRICT_SECTION = re.compile(r"készség|kompetenc|nyelv|skill|language", re.IGN
 # „Német: alapfokú nyelvvizsga”).
 _LANGUAGE_SECTION = re.compile(r"nyelv|language", re.IGNORECASE)
 _CLAUSE = re.compile(r"[^,;\n]+")
+# Nyelvnevek (ékezet nélküli tő). A felhasználó szövegében minden nyelvnév egy szakaszt nyit a következő
+# nyelvnévig: az önéletrajz nyelvi tételének szavai ebből a szakaszból jöhetnek. A vessző nem határ
+# („angol – B2, középfokú nyelvvizsga” egy nyelvé).
+LANGUAGE_STEMS = (
+    "angol", "nemet", "francia", "olasz", "spanyol", "orosz", "kinai", "japan", "magyar", "lengyel", "roman",
+    "szlovak", "horvat", "szerb", "cseh", "portugal", "holland", "sved", "finn", "arab", "torok", "ukran",
+    "koreai", "latin", "eszperanto", "gorog", "norveg", "dan", "heber", "hindi", "vietnami", "jelnyelv",
+)
+
+
+def _language_of(word: str) -> str | None:
+    plain = _plain(word)
+    return next((stem for stem in LANGUAGE_STEMS if plain.startswith(stem)), None)
+
+
+def _language_segments(user_text: str) -> dict[str, list["_Said"]]:
+    """Nyelv → a felhasználó szövegének az a része, amely az adott nyelvről szól."""
+    segments: dict[str, list[_Said]] = {}
+    for line in user_text.splitlines():
+        starts = [(m.start(), _language_of(m.group())) for m in _WORD.finditer(line) if _language_of(m.group())]
+        for (start, language), (end, _next) in zip(starts, starts[1:] + [(len(line), None)]):
+            segments.setdefault(language, []).append(_Said(line[start:end]))
+    return segments
 
 # Ezek a szavak a felhasználó válaszai nélkül is lehetnek az önéletrajzban: szakaszcímek és kötőszók.
 STRUCTURE_WORDS = {
@@ -509,6 +524,7 @@ def unconfirmed(cv_markdown: str, user_text: str) -> list[tuple[str, str]]:
 
     # nevek (nagybetűs szó a mondat belsejében) és a szigorú sorok
     clauses = [_Said(clause) for clause in _CLAUSE.findall(user_text) if clause.strip()]
+    language_segments = _language_segments(user_text)
     section = ""
     for line in cv_plain.splitlines():
         heading = _HEADING_LINE.match(line)
@@ -521,11 +537,17 @@ def unconfirmed(cv_markdown: str, user_text: str) -> list[tuple[str, str]]:
                 if word.lower() not in _CONNECTORS and not said.has(word):
                     add("word", word)
             if _BULLET_LINE.match(line) and _LANGUAGE_SECTION.search(section):
-                words = [word for word in _WORD.findall(strict) if word.lower() not in _CONNECTORS]
-                if words and all(said.has(word) for word in words) and not any(
-                    all(clause.has(word) for word in words) for clause in clauses
-                ):
-                    add("item", strict.strip())
+                # Vesszőnként tételek; egy tétel a benne megnevezett nyelvé, vagy az előző tételé
+                # („angol – B2, középfokú nyelvvizsga”). A nyelv szakaszában kell lennie minden szavának.
+                language = None
+                for item in strict.split(","):
+                    words = [word for word in _WORD.findall(item) if word.lower() not in _CONNECTORS]
+                    language = next((_language_of(word) for word in words if _language_of(word)), language)
+                    scopes = language_segments.get(language, []) if language else clauses
+                    if words and all(said.has(word) for word in words) and not any(
+                        all(scope.has(word) for word in words) for scope in scopes
+                    ):
+                        add("item", item.strip())
         else:
             for sentence in _new_sentences(body, said):
                 add("sentence", sentence)
@@ -618,11 +640,14 @@ def answered_topics(messages: list[CvChatMessage]) -> dict[str, list[str]]:
     return answers
 
 
+# Kihagyás: a felhasználó az adott témáról nem mond semmit (ez nem tartalom). Lezárás: az egész interjúnak
+# vége. A „nincs több” és az „ennyi” egy rákérdezésre adott válasz („van még feladat?”), nem lezárás.
 SKIP = re.compile(
-    r"^\W*(nincs|nem|nem volt|nincs ilyen|semmi|kihagyom|-+|nincsen|nem tudom|kész|kesz|ennyi|ennyi volt)\W*$",
+    r"^\W*(nincs|nincsen|nem|nem volt|nincs ilyen|nincs több|semmi|kihagyom|hagyjuk|ugorjuk|nem tudom|"
+    r"nem szeretném|ennyi|ennyi volt|kész|kesz|-+)\W*$",
     re.IGNORECASE,
 )
-FINISH = re.compile(r"^\W*(kész|kesz|ennyi|ennyi volt|nincs több|végeztünk|mehet)\W*$", re.IGNORECASE)
+FINISH = re.compile(r"^\W*(kész|kesz|kész vagyok|végeztünk|vegeztunk|mehet|befejeztük)\W*$", re.IGNORECASE)
 
 
 def _answer_items(text: str) -> list[str]:
@@ -714,9 +739,70 @@ async def restore_accents(llm: LLM, text: str, timeout: float = ACCENT_TIMEOUT) 
     return accented if accented and same_letters(text, accented) else text
 
 
+# Helykitöltő a tartalom helyén (éles próbán a modell minden szakaszba „tbd”-t írt): nem tartalom.
+_PLACEHOLDER = re.compile(r"(?i)^\s*(?:[-*•]\s*)?(tbd|todo|tba|n/a|nincs adat|…|\.\.\.)\s*$")
+
+
 def _finish(cv_markdown: str) -> str:
-    cv_markdown = format_phones(cv_markdown).strip()
+    lines = [line for line in format_phones(cv_markdown).splitlines() if not _PLACEHOLDER.match(line)]
+    cv_markdown = "\n".join(lines).strip()
     return proofreader.drop_empty_headings(cv_markdown + "\n") if cv_markdown else ""
+
+
+# --- témakövetés ---------------------------------------------------------------------------
+
+# Melyik önéletrajz-szakasz melyik témáé (a ## címsor alapján).
+_SECTION_TOPICS = (
+    ("cel", r"összefoglal|bemutatkoz|profil|rólam|szakmai cél"),
+    ("tanulmanyok", r"tanulm|végzetts|képzés|oktatás|iskol"),
+    ("tapasztalat", r"tapasztalat|munkahely|szakmai előélet"),
+    ("projektek", r"projekt"),
+    ("keszsegek", r"készség|kompetenc|ismeret"),
+    ("nyelvek", r"nyelv"),
+    ("egyeb", r"egyéb|önkéntes|díj|tanfolyam|hobbi|érdeklőd|további"),
+)
+
+
+def covered_topics(messages: list[CvChatMessage], cv_markdown: str) -> set[str]:
+    """A lezárt témák: amiről az önéletrajzban már van tartalom, és amit a felhasználó kihagyott („nincs”).
+    A kód számolja, nem a modell – a modell témacímkéje megbízhatatlan (újrakérdezés, korai lezárás)."""
+    covered: set[str] = set()
+    section = None
+    for line in cv_markdown.splitlines():
+        heading = _HEADING_LINE.match(line)
+        if heading and len(heading.group(1)) == 1 and _WORD.search(heading.group(2)):
+            covered.add("nev")
+        if heading and len(heading.group(1)) == 2:
+            section = next((t for t, pattern in _SECTION_TOPICS if re.search(pattern, heading.group(2), re.I)), None)
+        elif section and line.strip() and not _PLACEHOLDER.match(line):
+            covered.add(section)
+    if "@" in cv_markdown or phone_spans(cv_markdown):
+        covered.add("elerhetoseg")
+    asked = None
+    for message in messages:
+        if message.role == "bot":
+            asked = message.topic
+        elif asked in TOPIC_IDS and SKIP.match(message.text):
+            covered.add(asked)
+    return covered
+
+
+def missing_topics(messages: list[CvChatMessage], cv_markdown: str) -> list[str]:
+    covered = covered_topics(messages, cv_markdown)
+    return [topic for topic in TOPIC_IDS if topic not in covered]
+
+
+def progress(messages: list[CvChatMessage], cv_markdown: str) -> str:
+    return f"{len(TOPIC_IDS) - len(missing_topics(messages, cv_markdown))}/{len(TOPIC_IDS)}"
+
+
+def closing_question(missing: list[str]) -> str:
+    """Lezárás előtt egyszer: mi hiányzik még, és megerősítés."""
+    labels = ", ".join(TOPIC_LABELS[topic] for topic in missing)
+    return (
+        f"Mielőtt lezárom: ezekről még nem írtál – {labels}. Ha szeretnéd, írd meg most őket; "
+        "ha így jó, írd: „kész”, és lezárom."
+    )
 
 
 def greeting(mode: str = "") -> tuple[CvChatTurn, str]:
@@ -750,7 +836,14 @@ async def chat_turn(llm: LLM, messages: list[CvChatMessage], cv_markdown: str) -
     if last.role == "user" and getattr(llm, "mode", "") != "mock" and needs_accents(last.text):
         last.text = await restore_accents(llm, last.text)
     conversation = json.dumps([message.model_dump() for message in messages], ensure_ascii=False, indent=0)
-    inputs = {"conversation": conversation, "cv_draft": cv_markdown or "(még üres)"}
+    still_missing = missing_topics(messages, cv_markdown)
+    inputs = {
+        "conversation": conversation,
+        "cv_draft": cv_markdown or "(még üres)",
+        # a kód számolja: ezekről ne kérdezz újra / ezek vannak még hátra
+        "covered_topics": ", ".join(t for t in TOPIC_IDS if t not in still_missing) or "(egyik sem)",
+        "missing_topics": ", ".join(still_missing) or "(egyik sem – kérdezz rá, van-e még valami, vagy zárd le)",
+    }
     turn = await asyncio.wait_for(_ask(llm, inputs), timeout=FIRST_CALL_TIMEOUT)
     if _used_backup(llm):
         return backup_turn(turn, messages, cv_markdown, "A modell most nem érhető el")
@@ -777,16 +870,6 @@ async def chat_turn(llm: LLM, messages: list[CvChatMessage], cv_markdown: str) -
 
     if turn.topic not in TOPIC_IDS and turn.topic != DONE:
         turn.topic = next_topic(messages)
-    # A kisebb modellek a „kesz” témánál is gyakran done=false-t adnak; a felhasználónak ne kelljen
-    # többször „kész”-t írnia, hogy a jóváhagyás elérhető legyen.
-    turn.done = turn.done or turn.topic == DONE
-    # Ha a modell nem zár le, de a felhasználó azt írta, „kész”, és minden témán túl vannak – vagy
-    # kétszer egymás után írta –, lezárjuk: ne kelljen a végtelenségig „kész”-t írnia.
-    answers = [message.text for message in messages if message.role == "user"]
-    if not turn.done and answers and FINISH.match(answers[-1]) and (
-        next_topic(messages) == DONE or (len(answers) >= 2 and FINISH.match(answers[-2]))
-    ):
-        turn.done, turn.topic, turn.reply = True, DONE, FINISHED
     notes = []
     if problems:
         turn.cv_markdown = remove_unconfirmed(turn.cv_markdown, problems)
@@ -795,9 +878,29 @@ async def chat_turn(llm: LLM, messages: list[CvChatMessage], cv_markdown: str) -
             "Ha valamelyik igaz, írd meg, és beleírom."
         )
     turn.cv_markdown = _finish(turn.cv_markdown)
+    _close(turn, messages)
     if turn.cv_markdown and (turn.done or turn.topic == DONE):
         notes.append(await proofread_cv(llm, turn, timeout=min(PROOFREAD_TIMEOUT, max(5.0, deadline - loop.time()))))
     return turn, " ".join(note for note in notes if note)
+
+
+def _close(turn: CvChatTurn, messages: list[CvChatMessage]) -> None:
+    """A lezárás kapuja. Ha a modell vagy a felhasználó („kész”) lezárna, de még hiányzik téma, előbb
+    egyszer felsoroljuk, mi hiányzik; a következő „kész” után zárunk. A kisebb modellek a „kesz”
+    témánál is gyakran done=false-t adnak, ezért a témát is lezárásnak vesszük."""
+    answers = [message.text for message in messages if message.role == "user"]
+    said_finish = bool(answers) and FINISH.match(answers[-1]) is not None
+    if not (turn.done or turn.topic == DONE or said_finish):
+        return
+    missing = missing_topics(messages, turn.cv_markdown)
+    previous = next((message for message in reversed(messages) if message.role == "bot"), None)
+    gate_was_asked = previous is not None and previous.topic == DONE and previous.text.startswith("Mielőtt lezárom")
+    if missing and not (gate_was_asked and said_finish):
+        turn.done, turn.topic, turn.reply = False, DONE, closing_question(missing)
+        return
+    if not turn.done:
+        turn.reply = FINISHED
+    turn.done, turn.topic = True, DONE
 
 
 def backup_turn(turn: CvChatTurn, messages: list[CvChatMessage], cv_markdown: str, reason: str) -> tuple[CvChatTurn, str]:
