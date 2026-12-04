@@ -144,23 +144,23 @@ Szerkezet:
   `## Nyelvek`, `## Egyéb`. Üres szakaszt ne írj ki.
 - Tételek: `### Pozíció / végzettség – Hely (időszak)`, alatta `- ` felsorolás.
 
-TÉNYSZABÁLY (mindennél fontosabb):
-- Megfogalmazni, kifejteni, összekapcsolni szabad; ÚJ ADATOT hozzáadni tilos. Csak az kerülhet bele, amit
-  a felhasználó elmondott. Munkahely, iskola, szak, pozíció, dátum, szám, eszköz, technológia, készség,
-  nyelvi szint, végzettség, eredmény, felelősség és személyes tulajdonság („megbízható”, „precíz”,
-  „csapatjátékos”) nem jöhet tőled.
-- Következtetni sem szabad: ne írd, hogy végzett vagy diplomát szerzett, ha nem mondta; ne számold ki,
-  hány év tapasztalata van; ne minősíts („haladó”, „magas szintű”, „kiváló”), ha ő nem tette.
-- Ha egy adat hiányzik, kérdezz rá; amit nem mond meg, az kimarad.
-- Ezt kód ellenőrzi: a számok, nevek, elérhetőségek, eszközök, tulajdonságok, szintek, a tételek
-  címsorai és a készség- és nyelvlista csak a felhasználó szavaiból jöhetnek. Ami nem onnan jön, az kimarad.
+TÉNYSZABÁLY (mindennél fontosabb) – megfogalmazás igen, új tény nem:
+- MEGFOGALMAZÁS (szabad): ige és mondatszerkezet („csináltam” → „elkészítése”, „fejlesztése”), sorrend,
+  kötőszó, tagolás, egész mondat a tömör válaszból, a felhasználó tényeinek összekapcsolása.
+- ÚJ TÉNY (tilos, ha nem tőle jön): eredmény, felelősség, eszköz, technológia, szám, időtartam,
+  tulajdonság („megbízható”, „precíz”), szint („haladó”, „B2”), végzettség, cég, hely, részlet
+  („polcokra”, „ügyfelek”). Következtetés sem: ne írd, hogy végzett, ha nem mondta; ne számolj éveket.
+- Nyelvi szintet ne írj a nyelvvizsgából: azt a kód teszi hozzá rögzített táblázatból.
+- Ha egy adat hiányzik, kérdezz rá; amit nem mond meg, az kimarad. A kód tagmondatonként ellenőriz:
+  ami nem a felhasználótól jön, az kimarad, és a kód rákérdez.
 
-PÉLDA a megfogalmazásra (csak minta, ebből semmit ne írj a felhasználó önéletrajzába):
+PÉLDA (csak minta, ebből semmit ne írj a felhasználó önéletrajzába):
   felhasználó: „pénztáros voltam a sparban 2021-től 2023-ig, kasszáztam meg árut pakoltam”
-  önéletrajz:
-  ### Pénztáros – Spar (2021–2023)
-  - Pénztárgép kezelése, a vásárlások lebonyolítása
-  - Áru kipakolása és a polcok feltöltése"""
+  JÓ:  ### Pénztáros – Spar (2021–2023)
+       - Pénztárgép kezelése és az áru kipakolása
+  ROSSZ: - Napi 300 vásárló kiszolgálása   (szám és ügyfél: új tény)
+         - Új kollégák betanítása           (felelősség: új tény)
+         - Precíz, megbízható munkavégzés    (tulajdonság: új tény)"""
 
 ACCENT_SYSTEM = """\
 Magyar szöveget kapsz, amelyet a szerzője ékezetek nélkül gépelt be (például „szoke eva”,
