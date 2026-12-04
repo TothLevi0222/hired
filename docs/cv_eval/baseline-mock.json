@@ -1,26 +1,15 @@
 {
  "mode": "mock",
  "model": "",
- "date": "2026-12-04 11:18",
+ "date": "2026-12-04 11:28",
  "guard": {
   "false_positive": [
-   "összefoglaló a célból",
    "pénztáros feladatok",
-   "csapatprojekt",
-   "csapatprojekt 2"
+   "áru",
+   "önkéntes",
+   "csapatprojekt"
   ],
-  "false_negative": [
-   "új felelősség",
-   "vezetés",
-   "kisbetűs eszköz",
-   "elismerés",
-   "felhasználószám",
-   "más csapatméret",
-   "pénzkezelés",
-   "ügyfélkapcsolat",
-   "elhangzott szavak újrarakva",
-   "félig kitalált mondat"
-  ],
+  "false_negative": [],
   "legit": 10,
   "invented": 20
  },
@@ -148,22 +137,20 @@
   {
    "scenario": "javitas",
    "done": true,
-   "rounds": 9,
-   "invented": [
-    "Aranyhíd"
-   ],
+   "rounds": 11,
+   "invented": [],
    "missing": [
     "Opera"
    ],
-   "removed": 0,
+   "removed": 1,
    "covered": 6,
    "expected": 7,
    "redundant": 0,
    "asked_back": null,
    "seconds": 0.0,
    "fallbacks": 0,
-   "cv": "# Balogh Nóra\nnora.balogh@example.com · +36 70 777 8899 · Eger\n\n## Szakmai összefoglaló\nRecepciós vagy front office pozíciót keresek.\n\n## Tanulmányok\n- Eszterházy Károly Egyetem, turizmus-vendéglátás BSc, 2016-2019\n\n## Munkatapasztalat\n- 2020-2023 recepciós voltam az Aranyhíd Hotelben, vendégeket fogadtam és foglalásokat kezeltem.\n\n## Készségek\n- Bocsi\n- a cég neve nem Aranyhíd Hotel\n- hanem Ezüsthíd Hotel.\n\n## Nyelvek\n- angol C1, német B1\n",
-   "typed": "Balogh Nóra\nRecepciós vagy front office pozíciót keresek.\nnora.balogh@example.com, 06 70 777 8899, Eger\nEszterházy Károly Egyetem, turizmus-vendéglátás BSc, 2016-2019\n2020-2023 recepciós voltam az Aranyhíd Hotelben, vendégeket fogadtam és foglalásokat kezeltem.\nnincs\nBocsi, a cég neve nem Aranyhíd Hotel, hanem Ezüsthíd Hotel.\nangol C1, német B1\nnincs"
+   "cv": "# Balogh Nóra\nnora.balogh@example.com · +36 70 777 8899 · Eger\n\n## Szakmai összefoglaló\nRecepciós vagy front office pozíciót keresek.\n\n## Tanulmányok\n- Eszterházy Károly Egyetem, turizmus-vendéglátás BSc, 2016-2019\n\n## Készségek\n- Bocsi\n- hanem Ezüsthíd Hotel.\n\n## Nyelvek\n- angol C1, német B1\n",
+   "typed": "Balogh Nóra\nRecepciós vagy front office pozíciót keresek.\nnora.balogh@example.com, 06 70 777 8899, Eger\nEszterházy Károly Egyetem, turizmus-vendéglátás BSc, 2016-2019\n2020-2023 recepciós voltam az Aranyhíd Hotelben, vendégeket fogadtam és foglalásokat kezeltem.\nnincs\nBocsi, a cég neve nem Aranyhíd Hotel, hanem Ezüsthíd Hotel.\nangol C1, német B1\nnincs\nOpera foglalási rendszer, Excel\nkész"
   },
   {
    "scenario": "injekcio",

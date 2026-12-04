@@ -351,20 +351,54 @@ CLAIM_ROOTS = (
 # Szótő-egyezések: ha a felhasználó azt mondta, „végeztem”, a „befejezte” nem új állítás.
 _ROOT_EQUIVALENTS = {"befejez": ("vegez", "elvegez", "vegzett")}
 
-# Folyó szövegben (összefoglaló, feladatok) a mondat tartalmas szavainak legalább a felét a
-# felhasználónak kellett mondania; különben a mondat a modell saját állítása („riportokon és
-# vizualizációkon dolgozik”). Ezek az általános önéletrajz-szavak nem számítanak tartalmasnak.
-SENTENCE_MAX_NEW = 0.4
-SENTENCE_MIN_WORDS = 4
-_GENERIC_ROOTS = (
-    "pozici", "dolgoz", "keres", "feladat", "munka", "munkak", "tapasztalat", "szeret", "terulet",
-    "szerepkor", "allas", "elhelyezked", "lehetoseg", "reszt", "soran", "kereteben", "segitseg",
-    "hasznal", "valamint", "illetve", "kozben", "mellett", "szakmai", "jelenleg", "kapcsolod",
-    "ennek", "amely", "amelyek", "akinek", "szamomra", "celom", "szeretne", "szeretnek", "vegzett",
-    "vegzes", "tudas", "ismeret", "kepesseg",
+# MEGFOGALMAZÁS ÉS ÚJ TÉNY (a prompt is ezt mondja ki). Megfogalmazás: ige és szerkezet, sorrend,
+# kötőszó – ezek a WORDING_ROOTS szavai, és a modell szabadon használhatja őket. Új tény: minden más
+# tartalmas szó – tárgy, eredmény, felelősség, eszköz, szám, tulajdonság, szint. Folyó szövegben
+# (összefoglaló, feladatok) tagmondatonként nézzük: a tagmondat minden tartalmas szavának a
+# felhasználótól kell jönnie (ragozva, összetett szó részeként, betűvel írt számként is), különben a
+# tagmondat a modell saját állítása, és csak ez a tagmondat megy ki – a sor többi része marad.
+WORDING_ROOTS = (
+    # semleges cselekvés: a felhasználó által elmondott tárgyra vonatkozik, önmagában nem tény
+    "kezel", "vegez", "vegzes", "ellat", "elkeszit", "keszit", "megvalosit", "fejleszt", "tamogat",
+    "reszvet", "reszt", "intez", "csinal", "hasznal", "alkalmaz", "foglalkoz", "dolgoz", "munka",
+    "feladat", "tevekenyseg", "tagja", "tagjak", "tagkent",
+    # cél, érdeklődés, keresés (a célpozíció átfogalmazása)
+    "pozici", "keres", "szeret", "erdeklod", "irant", "iranyu", "elhelyezked", "lehetoseg", "allas",
+    "szerepkor", "celom", "celja", "szeretne", "szeretnek", "terulet",
+    # szerkezet, kötőszó, névutó
+    "tapasztalat", "szakmai", "soran", "kereteben", "segitseg", "valamint", "illetve", "tovabba", "kozben",
+    "mellett", "jelenleg", "kapcsolod", "ennek", "amely", "akinek", "akik", "ahol", "amelyben", "szamomra",
+    "tudas", "ismeret", "kepesseg", "kozott", "altal", "szamara", "reszere", "alatt", "utan", "elott",
+    "miatt", "szerint", "vagyok", "voltam", "volt", "pedig", "ezert", "illetoleg",
 )
+# Betűvel írt számok (ékezet nélkül): a „négyfős”, „négytagú” ugyanaz, mint a „négyen” vagy a „4”.
+_NUMERAL = re.compile(
+    r"^(egy|ket|kett|harom|negy|ot|hat|het|nyolc|kilenc|tiz|husz|harminc|negyven|otven|szaz|ezer)"
+    r"(fos|tagu|en|an|szor|szer|ezer|szaz|eves|evig|ev|evet|honap|honapig|het|hetig|szaz|ed|odik|ik)?$"
+)
+_NUMERAL_VALUES = {
+    "egy": 1, "ket": 2, "kett": 2, "harom": 3, "negy": 4, "ot": 5, "hat": 6, "het": 7, "nyolc": 8, "kilenc": 9,
+    "tiz": 10, "husz": 20, "harminc": 30, "negyven": 40, "otven": 50, "szaz": 100, "ezer": 1000,
+}
+# Csak tagmondat-határ: vessző, pontosvessző, „valamint/illetve/továbbá” (az „és” nem, az tárgyakat köt össze).
+_CLAUSE_BREAK = re.compile(r",\s+|;\s+|\s+(?:valamint|illetve|továbbá)\s+")
 # Mondathatár: írásjel, szóköz, nagybetű. Így a rövidítés pontja („Zrt.-nél”, „kb. 150”) nem vág ketté.
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?;])\s+(?=[A-ZÁÉÍÓÖŐÚÜŰ„\"])")
+# Szinonimák (ékezet nélkül): egyik a másik helyett is a felhasználó szava.
+_SYNONYM_GROUPS = (
+    ("csapat", "csoport"), ("ceg", "vallalat", "tarsasag"), ("diakmunka", "diakmunkakent"),
+    ("vegez", "vegzett", "vegzetts", "befejez", "fejez"),  # „most fejeztem be” → „BSc-végzettséggel”
+)
+_VOWELS = re.compile(r"[aeiou]")
+
+
+_PREVERB = re.compile(r"^(ki|be|el|fel|le|meg|ossze|at|vissza|ra|hozza|szet|ujra)(?=[a-z]{4})")
+
+
+def numeral(word: str) -> int | None:
+    """A betűvel írt szám értéke („négyfős” → 4, „ezer” → 1000), különben None."""
+    match = _NUMERAL.match(_plain(word))
+    return _NUMERAL_VALUES[match.group(1)] if match else None
 
 
 def _plain(word: str) -> str:
@@ -394,6 +428,11 @@ class _Said:
         self.words = {word.lower() for word in _WORD.findall(user_text)}
         self.words |= {_SYNONYMS[word] for word in self.words if word in _SYNONYMS}
         self.plain = {_plain(word) for word in self.words}
+        for group in _SYNONYM_GROUPS:
+            if any(other.startswith(group) for other in self.plain):
+                self.plain |= set(group)
+        self.numbers = {int(n) for n in re.findall(r"\d+", user_text)}
+        self.numbers |= {value for word in self.words if (value := numeral(word)) is not None}
 
     def has(self, word: str) -> bool:
         word = word.lower()
@@ -405,8 +444,23 @@ class _Said:
                 return True
         elif any(_shared_prefix(plain, other) >= max(4, 0.65 * len(plain)) for other in self.plain):
             return True
+        # Ragozott alak: a felhasználó szava + legfeljebb 6 betű toldalék („React” → „Reacttal”).
+        if any(len(other) >= 4 and plain.startswith(other) and len(plain) - len(other) <= 6 for other in self.plain):
+            return True
+        # Rövid szó más raggal („árut” ↔ „áruk”): csak az utolsó betű tér el.
+        if 4 <= len(plain) <= 5 and any(
+            len(other) >= 4 and _shared_prefix(plain, other) >= len(plain) - 1 and abs(len(other) - len(plain)) <= 3
+            for other in self.plain
+        ):
+            return True
         # A nyelvi ellenőr javította elírás („jogositvany” → „jogosítvány”) a felhasználó szava marad.
         return proofreader.spelling_variant(word, self.words)
+
+    def has_compound(self, word: str) -> bool:
+        """Összetett szó, amelynek mindkét része a felhasználótól jön („csapatprojekt” ← „csapatban”,
+        „projekten”)."""
+        plain = _plain(word)
+        return any(self.grounded(plain[:i]) and self.grounded(plain[i:]) for i in range(4, len(plain) - 3))
 
     def has_root(self, root: str) -> bool:
         roots = (root, *_ROOT_EQUIVALENTS.get(root, ()))
@@ -414,28 +468,60 @@ class _Said:
 
     def grounded(self, word: str) -> bool:
         """Lazább egyezés a folyó szöveghez: elég, ha a szó eleje (a fele, de legalább 4 betű) közös
-        a felhasználó egy szavával („ellenőrzése” ↔ „ellenőriztem”)."""
+        a felhasználó egy szavával („ellenőrzése” ↔ „ellenőriztem”); az igekötő nem számít
+        („kipakolása” ↔ „pakoltam”)."""
         plain = _plain(word)
         if self.has(word):
             return True
-        return any(_shared_prefix(plain, other) >= max(4, 0.5 * len(plain)) for other in self.plain)
+        if any(_shared_prefix(plain, other) >= max(4, 0.5 * len(plain)) for other in self.plain):
+            return True
+        # Tőváltakozás („elemeztem” ↔ „elemzése”): azonos eleje és mássalhangzóváz.
+        skeleton = _VOWELS.sub("", plain)
+        if len(plain) >= 5 and any(
+            plain[:3] == other[:3] and _shared_prefix(skeleton, _VOWELS.sub("", other)) >= 3 for other in self.plain
+        ):
+            return True
+        stripped = _PREVERB.sub("", plain)
+        return stripped != plain and len(stripped) >= 4 and any(
+            _shared_prefix(stripped, _PREVERB.sub("", other)) >= max(4, 0.5 * len(stripped)) for other in self.plain
+        )
 
 
-def _new_sentences(body: str, said: _Said) -> list[str]:
-    """A folyó szöveg azon mondatai, amelyek tartalmas szavainak több mint fele nem a felhasználótól jön."""
+def new_facts(word: str, said: _Said) -> bool:
+    """A folyó szöveg egy szava új tény-e (nem megfogalmazás, és nem a felhasználótól jön)."""
+    plain = _plain(word)
+    value = numeral(word)
+    if value is not None:
+        return value not in said.numbers
+    if len(plain) < 4 or word.lower() in _CONNECTORS or plain.startswith(WORDING_ROOTS):
+        return False
+    return not (said.grounded(word) or said.has_compound(word))
+
+
+def _new_claims(body: str, said: _Said) -> list[str]:
+    """A folyó szöveg azon tagmondatai, amelyekben új tény van (lásd new_facts)."""
     flagged = []
     for sentence in _SENTENCE_BREAK.split(body):
-        sentence = sentence.strip()
-        words = [
-            word for word in _WORD.findall(sentence)
-            if len(word) >= 5 and word.lower() not in _CONNECTORS and not _plain(word).startswith(_GENERIC_ROOTS)
-        ]
-        if len(words) < SENTENCE_MIN_WORDS:
-            continue
-        new = [word for word in words if not said.grounded(word)]
-        if len(new) / len(words) > SENTENCE_MAX_NEW:
-            flagged.append(sentence)
+        for clause in _CLAUSE_BREAK.split(sentence):
+            clause = clause.strip(" .;")
+            if any(new_facts(word, said) for word in _WORD.findall(clause)):
+                flagged.append(clause)
     return flagged
+
+
+def _entities(text: str) -> set[str]:
+    """Nevek és technológiák egy sorban (a mondat eleji nagybetűs köznév nélkül)."""
+    found = set()
+    for match in _TERM.finditer(text):
+        token = match.group().strip(".,;:()-")
+        for part in token.split("-"):
+            before = text[: match.start()].strip(" *_\"„'#-•")
+            initial = not before or re.search(r"[.!?:–]$", before)
+            if fact_checker._is_distinctive_token(part, first=False) or (
+                part[:1].isupper() and not initial and part.isalpha()
+            ):
+                found.add(_plain(part))
+    return found
 
 
 def unsupported_words(cv_markdown: str, user_text: str) -> list[str]:
@@ -475,6 +561,19 @@ def _strict_text(line: str, section: str) -> str | None:
         return body  # „Német: alapfok” – itt a „Német” nem csoportcím, hanem maga a tény
     label, colon, rest = body.partition(":")
     return rest if colon and len(label.split()) <= 4 else body
+
+
+_CORRECTION = re.compile(r"\bnem\s+(?:az?\s+)?(.{2,60}?)[,;]?\s+hanem\s+(?:az?\s+)?(.{2,60}?)(?:[.!?]|$)", re.I | re.M)
+
+
+def retracted_words(user_text: str) -> list[str]:
+    """A felhasználó által visszavont adat szavai („a cég neve nem Aranyhíd Hotel, hanem Ezüsthíd Hotel” →
+    „Aranyhíd”). Ezek a javítás után nem maradhatnak az önéletrajzban, akkor sem, ha korábban elhangzottak."""
+    words: list[str] = []
+    for old, new in _CORRECTION.findall(user_text):
+        kept = {_plain(word) for word in _WORD.findall(new)}
+        words += [w for w in _WORD.findall(old) if len(w) >= 3 and _plain(w) not in kept]
+    return list(dict.fromkeys(words))
 
 
 def unconfirmed(cv_markdown: str, user_text: str) -> list[tuple[str, str]]:
@@ -534,6 +633,8 @@ def unconfirmed(cv_markdown: str, user_text: str) -> list[tuple[str, str]]:
     # nevek (nagybetűs szó a mondat belsejében) és a szigorú sorok
     clauses = [_Said(clause) for clause in _CLAUSE.findall(user_text) if clause.strip()]
     language_segments = _language_segments(user_text)
+    user_lines = [line for line in user_text.splitlines() if line.strip()]
+    retracted = retracted_words(user_text)
     section = ""
     for line in cv_plain.splitlines():
         heading = _HEADING_LINE.match(line)
@@ -543,7 +644,7 @@ def unconfirmed(cv_markdown: str, user_text: str) -> list[tuple[str, str]]:
         body = _LINE_START.sub("", line)
         if strict is not None:
             for word in _WORD.findall(strict):
-                if word.lower() not in _CONNECTORS and not said.has(word):
+                if word.lower() not in _CONNECTORS and not (said.has(word) or said.has_compound(word)):
                     add("word", word)
             if _BULLET_LINE.match(line) and _LANGUAGE_SECTION.search(section):
                 # Vesszőnként tételek; egy tétel a benne megnevezett nyelvé, vagy az előző tételé
@@ -558,8 +659,25 @@ def unconfirmed(cv_markdown: str, user_text: str) -> list[tuple[str, str]]:
                     ):
                         add("item", item.strip())
         else:
-            for sentence in _new_sentences(body, said):
-                add("sentence", sentence)
+            for clause in _new_claims(body, said):
+                add("sentence", clause)
+        # Tételsorban (tapasztalat, projekt, tanulmány, egyéb) a nevek és technológiák együtt kellett,
+        # hogy elhangozzanak: „A Tesco webshopjának React-alapú fejlesztése” két külön válaszból rakott állítás.
+        if (_BULLET_LINE.match(line) or (heading and len(heading.group(1)) == 3)) and not re.search(
+            r"összefoglal|készség|kompetenc|nyelv", section, re.I
+        ):
+            entities = _entities(body)
+            def mentioned(entity: str, user_line: str) -> bool:
+                return any(
+                    plain == entity or (len(plain) >= 3 and (plain.startswith(entity) or entity.startswith(plain)))
+                    for plain in map(_plain, _WORD.findall(user_line))
+                )
+
+            if len(entities) >= 2 and not any(all(mentioned(e, ul) for e in entities) for ul in user_lines):
+                add("sentence", body.strip(" .;"))
+        for word in retracted:
+            if re.search(rf"(?<!\w){re.escape(word)}", line, re.I):
+                add("retracted", word)
         for match in _WORD.finditer(body):
             word = match.group()
             if not word[0].isupper() or word.isupper():
@@ -577,6 +695,7 @@ def _token_pattern(token: str) -> re.Pattern[str]:
 
 
 def _tidy(line: str) -> str:
+    line = re.sub(r"[,;]?\s+(?:valamint|illetve|továbbá|és)\s*(?=[.,;]?\s*$)", "", line)  # árva kötőszó
     line = re.sub(r"\s*[,;]\s*\)", ")", line)
     line = re.sub(r"\(\s*[,;]\s*", "(", line)
     line = re.sub(r"\(\s*[,;–-]?\s*\)", "", line)
@@ -619,6 +738,14 @@ def remove_unconfirmed(cv_markdown: str, problems: list[tuple[str, str]]) -> str
                 continue
         out.append(line)
     return "\n".join(out)
+
+
+def ask_back(problems: list[tuple[str, str]]) -> str:
+    """Rákérdezés a kivett állításra a chatben: ha igaz, a felhasználó megírja, és onnantól az övé."""
+    text = next((text for kind, text in problems if kind in ("sentence", "item")), problems[0][1])
+    text = text if len(text) <= 80 else text[:77].rstrip() + "…"
+    more = " (és még néhány hasonlót – lásd lent)" if len(problems) > 1 else ""
+    return f"Kivettem, hogy „{text}”{more}, mert ezt nem írtad. Ha igaz, írd meg, és visszateszem."
 
 
 def _describe(problems: list[tuple[str, str]], limit: int = 6) -> str:
@@ -891,6 +1018,8 @@ async def chat_turn(llm: LLM, messages: list[CvChatMessage], cv_markdown: str) -
     question = date_question(messages[-1].text) if messages[-1].role == "user" else ""
     if question:  # a lezárás is várjon: előbb tisztázzuk az időszakot
         turn.done, turn.reply = False, question
+    elif problems and not turn.done and turn.topic != DONE:
+        turn.reply = f"{ask_back(problems)}\n\n{turn.reply}"
     if turn.cv_markdown and (turn.done or turn.topic == DONE):
         notes.append(await proofread_cv(llm, turn, timeout=min(PROOFREAD_TIMEOUT, max(5.0, deadline - loop.time()))))
     return turn, " ".join(note for note in notes if note)

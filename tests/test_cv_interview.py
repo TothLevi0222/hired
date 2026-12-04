@@ -199,7 +199,9 @@ def test_embellished_sentences_and_inverted_meaning_are_detected():
     ).replace("Python és pandas segítségével", "Pythonon és pandasnélkül")
     found = unconfirmed(cv, SAID)
     assert ("claim", "pandasnélkül") in found
-    assert [text for kind, text in found if kind == "sentence"] == [summary.split(". ", 1)[1]]
+    flagged = [text for kind, text in found if kind == "sentence"]
+    # tagmondat-szint: csak a kitalált tagmondatok mennek ki, mind a második mondatból
+    assert flagged and all(text in summary.split(". ", 1)[1] for text in flagged)
     cleaned = remove_unconfirmed(cv, found)
     assert "Gazdaságinformatikus BSc-végzettséggel junior adatelemzői pozíciót keresek." in cleaned
     assert "riportokon" not in cleaned and "pandasnélkül" not in cleaned
@@ -227,7 +229,32 @@ def test_half_invented_summary_sentence_is_detected():
         "adatkezelő feladatot végeztem Excel és bizonyítékok elemzésével."
     )
     cv = WRITTEN.replace("Szeretek számokkal dolgozni", sentence + " Szeretek számokkal dolgozni")
-    assert ("sentence", sentence) in unconfirmed(cv, SAID)
+    found = unconfirmed(cv, SAID)
+    # a kitalált fele megy ki, a felhasználó adataiból álló fele marad
+    assert ("sentence", "ahol rengeteg adatkezelő feladatot végeztem Excel és bizonyítékok elemzésével") in found
+    cleaned = remove_unconfirmed(cv, found)
+    assert "Gazdaságinformatikusként adatrögzítőként dolgoztam a Pick Szeged Zrt.-nél" in cleaned
+    assert "bizonyítékok" not in cleaned
+
+
+def test_claim_level_check_catches_short_and_recombined_claims():
+    """Az 1. lépés felmérésében átcsúszott minták: rövid tétel, betűvel írt szám, vezetés, kisbetűs eszköz,
+    két külön válasz nevei egy állításban, visszavont adat."""
+    cases = {
+        "- Új kollégák betanítása": "sentence",
+        "- Hatfős csapatban dolgoztam": "sentence",
+        "- A csapat vezetése": "sentence",
+        "- Felületek tervezése figmában": "sentence",
+    }
+    for line, kind in cases.items():
+        cv = WRITTEN.replace("- Rendelési adatok rögzítése", f"{line}\n- Rendelési adatok rögzítése")
+        assert kind in {k for k, _t in unconfirmed(cv, SAID)}, line
+    said = "Pénztáros voltam a Tescóban.\nSzakdolgozat: webshop React-tal."
+    assert unconfirmed("## Projektek\n- A Tesco webshopjának React-alapú fejlesztése\n", said)
+    assert unconfirmed("## Projektek\n- Webshop fejlesztése Reacttal\n", said) == []
+    said = "Recepciós voltam az Aranyhíd Hotelben.\nBocsi, a cég neve nem Aranyhíd Hotel, hanem Ezüsthíd Hotel."
+    assert ("retracted", "Aranyhíd") in unconfirmed("### Recepciós – Aranyhíd Hotel\n", said)
+    assert unconfirmed("### Recepciós – Ezüsthíd Hotel\n", said) == []
 
 
 class _NeverDone:
@@ -368,6 +395,9 @@ async def test_invented_fact_that_stays_is_removed_and_reported():
     turn, note = await chat_turn(_ScriptedLLM(draft), MESSAGES, "")
     assert "Megbízható" not in turn.cv_markdown and "Szeged" in turn.cv_markdown
     assert "nem te mondtad" in note and "„Megbízható”" in note and "„5”" in note
+    # a chatben rá is kérdez, a következő kérdés előtt
+    assert turn.reply.startswith("Kivettem, hogy „") and "visszateszem" in turn.reply
+    assert turn.reply.endswith("Mi a következő?")
 
 
 # --- ékezetek ---------------------------------------------------------------------------------
