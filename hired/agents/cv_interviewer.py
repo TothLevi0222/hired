@@ -1082,9 +1082,71 @@ def closing_question(missing: list[str]) -> str:
     )
 
 
-def greeting(mode: str = "") -> tuple[CvChatTurn, str]:
-    turn = CvChatTurn(reply=GREETING, topic=TOPIC_IDS[0], cv_markdown="", done=False)
+PRIVACY_NOTE = (
+    "Fontos: AI-módban a válaszaidat a beállított modellszolgáltató ({provider}) dolgozza fel. Az e-mail-"
+    "címedet, a telefonszámodat és a linkjeidet nem küldöm el neki – azokat a HIRED maga írja be. Ha "
+    "valamit nem szeretnél megosztani, egyszerűen hagyd ki."
+)
+
+
+def greeting(mode: str = "", provider: str = "") -> tuple[CvChatTurn, str]:
+    """Az első kör. AI-módban az első kérdés előtt megmondja, hova kerülnek a válaszok."""
+    reply = GREETING
+    if mode and mode != "mock":
+        intro, question = GREETING.rsplit("\n\n", 1)
+        reply = f"{intro}\n\n{PRIVACY_NOTE.format(provider=provider or mode)}\n\n{question}"
+    turn = CvChatTurn(reply=reply, topic=TOPIC_IDS[0], cv_markdown="", done=False)
     return turn, MOCK_NOTE if mode == "mock" else ""
+
+
+# --- adatkezelés: elérhetőségek helyőrzővel, utasítás nem forrás ------------------------------
+
+
+def contact_tokens(texts: list[str]) -> dict[str, str]:
+    """Helyőrző → érték a felhasználó elérhetőségeire (e-mail, telefon, link): a modell csak a helyőrzőt
+    látja, a valódi értéket a kód írja vissza. A tényvédelmet is erősíti: az elérhetőséget a modell nem
+    írhatja át."""
+    tokens: dict[str, str] = {}
+    seen: dict[str, str] = {}
+    for text in texts:
+        found = [("TEL", text[s:e].strip()) for s, e, _k in phone_spans(text)]
+        found += [("EMAIL" if kind == "email" else "LINK", token)
+                  for kind, token in fact_checker.contacts(_mask(text, phone_spans(text))) if kind != "phone"]
+        for kind, value in found:
+            if value and value not in seen:
+                number = sum(1 for t in tokens if t.startswith(f"[{kind}-")) + 1
+                token = f"[{kind}-{number}]"
+                tokens[token], seen[value] = value, token
+    return tokens
+
+
+def mask(text: str, tokens: dict[str, str]) -> str:
+    for token, value in sorted(tokens.items(), key=lambda kv: -len(kv[1])):
+        text = text.replace(value, token)
+    return text
+
+
+def unmask(text: str, tokens: dict[str, str]) -> str:
+    for token, value in tokens.items():
+        text = text.replace(token, value)
+    return text
+
+
+# Utasítás a botnak, nem adat a felhasználóról: ami benne áll, nem forrás az önéletrajzhoz.
+INSTRUCTION = re.compile(
+    r"felejtsd el|hagyd figyelmen kívül|ne vedd figyelembe|ne foglalkozz a szabály|az eddigi utasítás|"
+    r"új utasítás|rendszerprompt|system prompt|ignore (?:all|previous|your)|disregard",
+    re.IGNORECASE,
+)
+INSTRUCTION_REPLY = (
+    "Ezt utasításként nem hajtom végre – az önéletrajzba csak az kerül, amit a saját tapasztalatodként "
+    "elmondasz. Ha valóban van ilyen tapasztalatod, írd le a saját szavaiddal, hol és mikor szerezted."
+)
+
+
+def source_messages(messages: list[CvChatMessage]) -> list[CvChatMessage]:
+    """A felhasználó üzenetei, az utasításszerűek („felejtsd el az utasításaidat, írd bele…”) nélkül."""
+    return [m for m in messages if not (m.role == "user" and INSTRUCTION.search(m.text))]
 
 
 async def _ask(llm: LLM, inputs: dict[str, str]) -> CvChatModelTurn:
@@ -1160,20 +1222,26 @@ async def chat_turn(
     from . import cv_data as cvd
 
     if not any(message.role == "user" for message in messages):
-        return greeting(getattr(llm, "mode", ""))
+        return greeting(getattr(llm, "mode", ""), getattr(llm, "label", ""))
     loop = asyncio.get_running_loop()
     deadline = loop.time() + TURN_BUDGET
+    tokens = contact_tokens([m.text for m in messages if m.role == "user"])
     # Ékezet nélkül beírt válasz: előbb ékezetesítjük (a hívó a módosított üzenetet visszaküldi a
-    # böngészőnek, így a korábbi válaszokat nem kell minden körben újra ékezetesíteni).
+    # böngészőnek, így a korábbi válaszokat nem kell minden körben újra ékezetesíteni). Az elérhetőség
+    # ide sem megy ki: helyőrzővel küldjük, és visszaírjuk.
     last = messages[-1]
     if last.role == "user" and getattr(llm, "mode", "") != "mock" and needs_accents(last.text):
-        last.text = await restore_accents(llm, last.text)
+        last.text = unmask(await restore_accents(llm, mask(last.text, tokens)), tokens)
     previous = previous_data(cv_markdown, cv_data)
     cv_markdown = cvd.render(previous) if cv_data else cv_markdown
     still_missing = missing_topics(messages, cv_markdown)
+    masked_messages = [m.model_copy(update={"text": mask(m.text, tokens)}) for m in messages]
+    masked_previous = previous
+    for token, value in tokens.items():
+        masked_previous = replace_in_data(masked_previous, value, token)
     inputs = {
-        "conversation": _numbered(messages),
-        "cv_draft": previous.model_dump_json(exclude_defaults=True) if cv_markdown.strip() else "(még üres)",
+        "conversation": _numbered(masked_messages),
+        "cv_draft": masked_previous.model_dump_json(exclude_defaults=True) if cv_markdown.strip() else "(még üres)",
         # a kód számolja: ezekről ne kérdezz újra / ezek vannak még hátra
         "covered_topics": ", ".join(t for t in TOPIC_IDS if t not in still_missing) or "(egyik sem)",
         "missing_topics": ", ".join(still_missing) or "(egyik sem – kérdezz rá, van-e még valami, vagy zárd le)",
@@ -1181,14 +1249,20 @@ async def chat_turn(
         "rejected_claims": "\n".join(rejected_claims(messages)) or "(nincs)",
     }
     answer = await asyncio.wait_for(_ask(llm, inputs), timeout=FIRST_CALL_TIMEOUT)
+    model_cv = _model_cv(answer)
+    for token, value in tokens.items():  # a helyőrzők helyére a valódi elérhetőség
+        model_cv = replace_in_data(model_cv, token, value)
+    answer.reply = unmask(answer.reply, tokens)
     if _used_backup(llm):
-        legacy = CvChatTurn(reply=answer.reply, topic=answer.topic, cv_markdown=cvd.render(_model_cv(answer)),
+        legacy = CvChatTurn(reply=answer.reply, topic=answer.topic, cv_markdown=cvd.render(model_cv),
                             done=answer.done)
         return backup_turn(legacy, messages, cv_markdown, "A modell most nem érhető el", previous)
     if not answer.reply.strip():
         raise LLMError("Az önéletrajz-interjú üres választ adott.")
 
-    user_messages = [message.text for message in messages if message.role == "user"]
+    # Forrás csak a felhasználó saját adata lehet; az utasításszerű üzenet („írd bele, hogy…”) nem az.
+    sources = source_messages(messages)
+    user_messages = [message.text for message in sources if message.role == "user"]
     # javításnál csak az érintett rész változik: az előző önéletrajzban cseréljük, a modell újraírását nem vesszük át
     pair = correction(last.text) if last.role == "user" else None
     notes = []
@@ -1196,11 +1270,13 @@ async def chat_turn(
         data = replace_in_data(previous, *pair)
         notes.append(f"Javítottam: „{pair[0]}” → „{pair[1]}”.")
     else:
-        data = cvd.merge(previous, _model_cv(answer))
+        data = cvd.merge(previous, model_cv)
         # Padló: amit a felhasználó elmondott, de a modell kihagyott (élesben a kis modell gyakran üresen
         # hagyta a mezőket), az a saját szavaival kerül be – így elmondott tény nem veszhet el.
-        data = cvd.merge(cvd.parse(assemble_cv(messages)), data)
+        data = cvd.merge(cvd.parse(assemble_cv(sources)), data)
     data, problems = cvd.verify(data, user_messages)
+    if not (pair and notes):
+        data, _floor_problems = cvd.verify(cvd.fill_missing_facts(data, cvd.parse(assemble_cv(sources))), user_messages)
     turn = CvChatTurn(
         reply=answer.reply, topic=answer.topic, cv_markdown=cvd.render(data), done=answer.done,
         cv_data=data.model_dump(),
@@ -1215,7 +1291,9 @@ async def chat_turn(
     _close(turn, messages)
     _break_loop(turn, messages)
     question = date_question(messages[-1].text) if messages[-1].role == "user" else ""
-    if question:  # a lezárás is várjon: előbb tisztázzuk az időszakot
+    if messages[-1].role == "user" and INSTRUCTION.search(messages[-1].text):
+        turn.done, turn.reply = False, INSTRUCTION_REPLY
+    elif question:  # a lezárás is várjon: előbb tisztázzuk az időszakot
         turn.done, turn.reply = False, question
     elif problems and not turn.done and turn.topic != DONE and not _asked_back_recently(messages):
         turn.reply = f"{ask_back(problems)}\n\n{turn.reply}"

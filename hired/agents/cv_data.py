@@ -273,6 +273,26 @@ def verify(data: CvData, user_messages: list[str]) -> tuple[CvData, list[tuple[s
     return out, found
 
 
+def _key_tokens(text: str) -> list[str]:
+    """Egy válasz kulcsadatai: nevek (nagybetűs szavak) és évszámok."""
+    names = [w for w in ci._WORD.findall(text) if w[:1].isupper() and len(w) >= 3]
+    return names + re.findall(r"\b(?:19|20)\d\d\b", text)
+
+
+def fill_missing_facts(data: CvData, floor: CvData) -> CvData:
+    """Ha a felhasználó egy válaszának neve vagy évszáma (iskola, cég, év) nincs az önéletrajzban, a válasz
+    a saját szavaival bekerül a szakaszába. (Éles mérésen a modell a szakot megírta, az iskolát nem; a
+    hasonló nevű tétel miatt a sima összefésülés ezt nem vette észre.)"""
+    out = data.model_copy(deep=True)
+    have = ci._Said(render(out))
+    for name in ("education", "experience", "projects", "other"):
+        for item in getattr(floor, name):
+            text = " ".join([item.title, item.org, *item.bullets])
+            if any(not have.has(token) for token in _key_tokens(text)):
+                getattr(out, name).append(item)
+    return out
+
+
 def _contact_key(contact: str) -> str:
     """Egy elérhetőség kulcsa: a telefonszám formától független („06 20…” = „+36 20…”)."""
     spans = ci.phone_spans(contact)
