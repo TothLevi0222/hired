@@ -1197,6 +1197,9 @@ async def chat_turn(
         notes.append(f"Javítottam: „{pair[0]}” → „{pair[1]}”.")
     else:
         data = cvd.merge(previous, _model_cv(answer))
+        # Padló: amit a felhasználó elmondott, de a modell kihagyott (élesben a kis modell gyakran üresen
+        # hagyta a mezőket), az a saját szavaival kerül be – így elmondott tény nem veszhet el.
+        data = cvd.merge(cvd.parse(assemble_cv(messages)), data)
     data, problems = cvd.verify(data, user_messages)
     turn = CvChatTurn(
         reply=answer.reply, topic=answer.topic, cv_markdown=cvd.render(data), done=answer.done,

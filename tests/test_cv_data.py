@@ -119,6 +119,27 @@ def test_chat_turn_with_structured_model_answer():
     assert CvData.model_validate(turn.cv_data).experience[0].org == "Tesco"
 
 
+def test_answered_fact_is_kept_when_the_model_leaves_fields_empty():
+    """Éles mérés (gpt-oss-20b): a modell üresen hagyta a mezőket, az elmondott munkahely nem került be.
+    A padló: a felhasználó saját szavai pótolják, amit a modell kihagyott."""
+    import asyncio
+
+    from hired.agents.cv_interviewer import CvChatMessage, chat_turn
+    from hired.models import CvChatModelTurn
+
+    class _Lazy:
+        mode = model = "test"
+
+        async def structured(self, **_kwargs):
+            return CvChatModelTurn(reply="Mi a következő?", topic="projektek", cv=CvData(name="Szabó Péter"))
+
+    messages = [CvChatMessage(role="bot", text="?", topic="nev"), CvChatMessage(role="user", text="Szabó Péter"),
+                CvChatMessage(role="bot", text="?", topic="tapasztalat"),
+                CvChatMessage(role="user", text="raktáros Auchan 2015-2022")]
+    turn, _ = asyncio.run(chat_turn(_Lazy(), messages, ""))
+    assert "## Munkatapasztalat\n- raktáros Auchan 2015–2022" in turn.cv_markdown
+
+
 def test_item_heading_without_bullets_is_content():
     """Éles mérés: a felsorolás nélküli tanulmány-tételek („### BSc – SZTE”) kiestek az önéletrajzból."""
     md = "# Kiss Anna\n\n## Tanulmányok\n### BSc – SZTE (2021–2024)\n\n## Projektek\n"

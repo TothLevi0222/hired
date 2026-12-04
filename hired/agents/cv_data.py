@@ -273,6 +273,12 @@ def verify(data: CvData, user_messages: list[str]) -> tuple[CvData, list[tuple[s
     return out, found
 
 
+def _contact_key(contact: str) -> str:
+    """Egy elérhetőség kulcsa: a telefonszám formától független („06 20…” = „+36 20…”)."""
+    spans = ci.phone_spans(contact)
+    return spans[0][2] if spans else ci._plain(contact).strip()
+
+
 def _same_item(a: CvItem, b: CvItem) -> bool:
     for x, y in ((a.org, b.org), (a.title, b.title)):
         x, y = ci._plain(x).strip(), ci._plain(y).strip()
@@ -290,14 +296,15 @@ def merge(previous: CvData, new: CvData) -> CvData:
         if not getattr(out, scalar).strip() and getattr(previous, scalar).strip():
             setattr(out, scalar, getattr(previous, scalar))
             setattr(out, f"{scalar}_src", getattr(previous, f"{scalar}_src"))
-    known = {ci._plain(c) for c in out.contacts}
-    out.contacts += [c for c in previous.contacts if ci._plain(c) not in known]
+    known = {_contact_key(c) for c in out.contacts}
+    out.contacts += [c for c in previous.contacts if _contact_key(c) not in known]
     for name in ("education", "experience", "projects", "other", "languages"):
         items = getattr(out, name)
         items += [p for p in getattr(previous, name) if not any(_same_item(p, n) for n in items)]
-    have = {ci._plain(s) for item in out.skills for s in item.bullets}
+    have = [ci._plain(s) for item in out.skills for s in item.bullets]
     for item in previous.skills:
-        lost = [s for s in item.bullets if ci._plain(s) not in have]
+        # egy készség akkor is megvan, ha egy hosszabb sor része („Excel” ⊂ „Excel, B kategóriás jogosítvány”)
+        lost = [s for s in item.bullets if not any(ci._plain(s) in h or h in ci._plain(s) for h in have)]
         if lost:
             out.skills.append(CvItem(title=item.title, bullets=lost, src=item.src))
     return out
