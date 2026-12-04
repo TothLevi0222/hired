@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 Level = Literal["gyakornok", "junior", "medior", "senior"]
 Language = Literal["hu", "en"]
@@ -235,4 +235,45 @@ class CvChatTurn(BaseModel):
     reply: str  # a következő kérdés (vagy visszakérdezés), a felhasználónak
     topic: str  # melyik témáról szól a kérdés (cv_interviewer.TOPICS azonosítója, vagy "kesz")
     cv_markdown: str  # az eddigi válaszokból összeállított teljes önéletrajz
+    done: bool = False
+    cv_data: dict = Field(default_factory=dict)  # a strukturált önéletrajz (CvData), a böngésző visszaküldi
+
+
+class CvItem(BaseModel):
+    """Egy tétel: munkahely, tanulmány, projekt, készségcsoport, nyelv vagy egyéb. A src a felhasználó
+    azon üzeneteinek sorszáma (1-től), amelyekből a tétel adatai származnak."""
+
+    title: str = ""  # pozíció, szak/végzettség, projekt neve, nyelv, készségcsoport neve
+    org: str = ""  # cég, intézmény
+    place: str = ""
+    start: str = ""
+    end: str = ""  # „jelenleg” is lehet
+    level: str = ""  # nyelvnél: szint, nyelvvizsga
+    bullets: list[str] = Field(default_factory=list)  # feladatok, eredmények; készségeknél a készségek
+    src: list[int] = Field(default_factory=list)
+
+
+class CvData(BaseModel):
+    """A strukturált önéletrajz. A megjelenítést a kód végzi (determinisztikusan), nem a modell."""
+
+    name: str = ""
+    name_src: list[int] = Field(default_factory=list)
+    contacts: list[str] = Field(default_factory=list)  # e-mail, telefon, város, link – külön elemekként
+    contacts_src: list[int] = Field(default_factory=list)
+    summary: str = ""  # szakmai összefoglaló (a célpozícióból és a felhasználó tényeiből)
+    summary_src: list[int] = Field(default_factory=list)
+    education: list[CvItem] = Field(default_factory=list)
+    experience: list[CvItem] = Field(default_factory=list)
+    projects: list[CvItem] = Field(default_factory=list)
+    skills: list[CvItem] = Field(default_factory=list)
+    languages: list[CvItem] = Field(default_factory=list)
+    other: list[CvItem] = Field(default_factory=list)
+
+
+class CvChatModelTurn(BaseModel):
+    """A modell válasza egy interjúkörben: a kérdés és a strukturált önéletrajz."""
+
+    reply: str
+    topic: str
+    cv: CvData = Field(default_factory=CvData)
     done: bool = False

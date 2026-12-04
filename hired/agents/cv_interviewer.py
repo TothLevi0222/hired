@@ -981,10 +981,36 @@ async def restore_accents(llm: LLM, text: str, timeout: float = ACCENT_TIMEOUT) 
 _PLACEHOLDER = re.compile(r"(?i)^\s*(?:[-*•]\s*)?(tbd|todo|tba|n/a|nincs adat|…|\.\.\.)\s*$")
 
 
+def drop_empty_sections(markdown: str) -> str:
+    """Az üres ## szakaszok kiesnek; a felsorolás nélküli ### tételcím viszont maga a tény („### BSc – SZTE
+    (2021–2024)”), az marad. (A nyelvi ellenőr drop_empty_headings-e a ### címet is eldobná: élesben így
+    vesztek el tanulmányok.)"""
+    out: list[str] = []
+    pending: list[str] = []  # a ## cím és az utána álló üres sorok, amíg nem jön tartalom
+    for line in markdown.splitlines():
+        heading = _HEADING_LINE.match(line)
+        if heading and len(heading.group(1)) <= 2:
+            pending = [line]
+            if len(heading.group(1)) == 1:
+                out += pending
+                pending = []
+            continue
+        if pending and not line.strip():
+            pending.append(line)
+            continue
+        if pending and re.fullmatch(r"\s*(?:[-*•+]\s*)?(?:-{3,}|\*{3,})?\s*", line):
+            continue  # tartalom nélküli felsorolásjel vagy elválasztó
+        out += pending + [line]
+        pending = []
+    while out and not out[-1].strip():
+        out.pop()
+    return "\n".join(out) + "\n" if out else ""
+
+
 def _finish(cv_markdown: str) -> str:
     lines = [line for line in format_phones(cv_markdown).splitlines() if not _PLACEHOLDER.match(line)]
     cv_markdown = apply_conventions(add_exam_levels("\n".join(lines))).strip()
-    return proofreader.drop_empty_headings(cv_markdown + "\n") if cv_markdown else ""
+    return drop_empty_sections(cv_markdown) if cv_markdown else ""
 
 
 # --- témakövetés ---------------------------------------------------------------------------
