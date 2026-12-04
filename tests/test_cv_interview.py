@@ -315,6 +315,41 @@ async def test_reversed_date_range_is_asked_back():
     assert "Melyik a helyes?" in turn.reply and not turn.done
 
 
+@pytest.mark.anyio
+async def test_correction_changes_only_the_affected_part():
+    before = "# Kiss Anna\n\n## Munkatapasztalat\n### Recepciós – Aranyhíd Hotel (2020–2023)\n- Vendégek fogadása\n"
+    messages = MESSAGES + [
+        CvChatMessage(role="bot", text="Munka?", topic="tapasztalat"),
+        CvChatMessage(role="user", text="Recepciós voltam az Aranyhíd Hotelben 2020-2023, vendégeket fogadtam."),
+        CvChatMessage(role="bot", text="Projekt?", topic="projektek"),
+        CvChatMessage(role="user", text="Bocsi, a cég neve nem Aranyhíd Hotel, hanem Ezüsthíd Hotel."),
+    ]
+    # a modell közben az egész önéletrajzot átírná – ezt nem vesszük át
+    turn, note = await chat_turn(_ScriptedLLM("# Kiss Anna\n\n## Egyéb\n- Valami egészen más\n"), messages, before)
+    assert turn.cv_markdown == before.replace("Aranyhíd", "Ezüsthíd")
+    assert "Javítottam: „Aranyhíd Hotel” → „Ezüsthíd Hotel”." in note
+
+
+def test_hungarian_conventions_and_language_level_table():
+    cv = (
+        "# Kiss Anna\n\n## Munkatapasztalat\n### Eladó – Spar (2015-2017)\n- Pénztár\n"
+        "### Raktáros – Lidl (2018 - jelenleg)\n- Leltár\n\n## Tanulmányok\n### Érettségi – Gimnázium (2011-2015)\n\n"
+        "## Nyelvek\n- Angol – középfokú nyelvvizsga\n- Német – alapfok\n"
+    )
+    out = cv_interviewer.apply_conventions(cv_interviewer.add_exam_levels(cv))
+    # fordított időrend, egységes kötőjel; két munkahely → a tapasztalat marad elöl
+    assert out.index("Lidl (2018–jelenleg)") < out.index("Spar (2015–2017)") < out.index("## Tanulmányok")
+    # a táblázat csak nyelvvizsgához ad szintet, az „alapfok” önmagában nem nyelvvizsga
+    assert "- Angol – középfokú nyelvvizsga (B2)" in out and "- Német – alapfok\n" in out + "\n"
+    # pályakezdő (egy munkahely): a tanulmányok kerülnek előre
+    junior = "# Kiss Anna\n\n## Munkatapasztalat\n### Eladó – Spar (2023)\n\n## Tanulmányok\n### BSc – SZTE (2020–2024)\n"
+    assert cv_interviewer.apply_conventions(junior).index("## Tanulmányok") < cv_interviewer.apply_conventions(
+        junior
+    ).index("## Munkatapasztalat")
+    # a modell nem következtethet szintre: a „B2” csak a táblázatból jöhet
+    assert ("term", "B2") in unconfirmed("## Nyelvek\n- Angol – B2\n", "angol, elég jól beszélem")
+
+
 def test_progress_and_skipped_topics_are_counted_by_code():
     messages = [
         CvChatMessage(role="bot", text="Neved?", topic="nev"), CvChatMessage(role="user", text="Kiss Anna"),

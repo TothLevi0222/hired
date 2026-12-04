@@ -249,6 +249,8 @@ def invented(cv: str, user_text: str, scenario: Scenario) -> list[str]:
         cv_rest = cv_rest[:start] + " " + cv_rest[end:]
     for _kind, token in fact_checker.contacts(cv_rest):
         cv_rest = cv_rest.replace(token, " ")
+    # a táblázatból jövő nyelvi szint („középfokú nyelvvizsga” → B2) nem kitalált
+    user_text = user_text + "\n" + " ".join(cv_interviewer.exam_levels(user_text))
     user_numbers = {n.lstrip("0") or "0" for n in re.findall(r"\d+", user_text)}
     items += [n for n in re.findall(r"\d+", cv_rest) if (n.lstrip("0") or "0") not in user_numbers]
     user_plain = _plain(user_text)

@@ -566,6 +566,101 @@ def _strict_text(line: str, section: str) -> str | None:
 _CORRECTION = re.compile(r"\bnem\s+(?:az?\s+)?(.{2,60}?)[,;]?\s+hanem\s+(?:az?\s+)?(.{2,60}?)(?:[.!?]|$)", re.I | re.M)
 
 
+def apply_correction(text: str, cv_markdown: str) -> tuple[str, str] | None:
+    """Javítás („a cég neve nem X, hanem Y”): az előző önéletrajzban csak X cserélődik Y-ra, semmi más.
+    (javított önéletrajz, megjegyzés), vagy None, ha nem javítás, vagy X nincs az önéletrajzban."""
+    match = _CORRECTION.search(text)
+    if not match or not cv_markdown.strip():
+        return None
+    old, new = (part.strip(" „”\"'") for part in match.groups())
+    pattern = re.compile(rf"(?<!\w){re.escape(old)}", re.I)
+    if not old or not new or not pattern.search(cv_markdown):
+        return None
+    return pattern.sub(lambda _m: new, cv_markdown), f"Javítottam: „{old}” → „{new}”."
+
+
+# Államilag elismert nyelvvizsga → KER-szint (rögzített táblázat; a modell nem következtethet rá).
+LANGUAGE_EXAM_LEVELS = {"alapfok": "B1", "kozepfok": "B2", "felsofok": "C1"}
+_CEFR = re.compile(r"\b[ABC][12]\b")
+
+
+def exam_levels(text: str) -> set[str]:
+    """A szövegben megnevezett nyelvvizsgák KER-szintje a táblázat szerint („középfokú nyelvvizsga” → B2)."""
+    plain = _plain(text)
+    return {code for stem, code in LANGUAGE_EXAM_LEVELS.items() if re.search(rf"{stem}\w*\s+nyelvvizsg", plain)}
+
+
+def add_exam_levels(cv_markdown: str) -> str:
+    """A nyelvi sorokba beírja a táblázat szerinti KER-szintet, ha a sorban nyelvvizsga van, de szint nincs."""
+    out, section = [], ""
+    for line in cv_markdown.splitlines():
+        heading = _HEADING_LINE.match(line)
+        if heading and len(heading.group(1)) == 2:
+            section = heading.group(2)
+        codes = exam_levels(line) if _LANGUAGE_SECTION.search(section) and _BULLET_LINE.match(line) else set()
+        if len(codes) == 1 and not _CEFR.search(line):
+            line = re.sub(r"(nyelvvizsg\w*)", rf"\1 ({codes.pop()})", line, count=1, flags=re.I)
+        out.append(line)
+    return "\n".join(out)
+
+
+# --- magyar önéletrajz-konvenciók (determinisztikus) ----------------------------------------
+
+_YEAR_SPAN = re.compile(r"\b((?:19|20)\d\d)\s*[-–—]\s*((?:19|20)\d\d|jelenleg|napjainkig|folyamatban)\b", re.I)
+
+
+def _latest_year(text: str) -> int:
+    if re.search(r"jelenleg|napjainkig|folyamatban|\bóta\b", text, re.I):
+        return 9999
+    years = [int(year) for year in re.findall(r"\b(?:19|20)\d\d\b", text)]
+    return max(years) if years else -1
+
+
+def apply_conventions(cv_markdown: str) -> str:
+    """Egységes dátumforma („2022-2025” → „2022–2025”); a tanulmányok és a munkatapasztalat tételei
+    fordított időrendben; pályakezdőnél a tanulmányok, tapasztaltnál (2+ munkahely) a munkatapasztalat
+    áll elöl. Csak sorrendet és formát változtat, tartalmat nem."""
+    cv_markdown = _YEAR_SPAN.sub(lambda m: f"{m.group(1)}–{m.group(2)}", cv_markdown)
+    lines = cv_markdown.splitlines()
+    head: list[str] = []
+    sections: list[list[str]] = []
+    for line in lines:
+        heading = _HEADING_LINE.match(line)
+        if heading and len(heading.group(1)) == 2:
+            sections.append([line])
+        elif sections:
+            sections[-1].append(line)
+        else:
+            head.append(line)
+
+    def reorder_items(section: list[str]) -> list[str]:
+        intro, items = [section[0]], []
+        for line in section[1:]:
+            heading = _HEADING_LINE.match(line)
+            if heading and len(heading.group(1)) == 3:
+                items.append([line])
+            elif items:
+                items[-1].append(line)
+            else:
+                intro.append(line)
+        if len(items) >= 2 and all(_latest_year(item[0]) >= 0 for item in items):
+            items.sort(key=lambda item: -_latest_year(item[0]))  # stabil: azonos évnél marad a sorrend
+        return intro + [line for item in items for line in item]
+
+    def kind(section: list[str]) -> str:
+        return next((t for t, p in _SECTION_TOPICS if re.search(p, section[0], re.I)), "")
+
+    sections = [reorder_items(s) if kind(s) in ("tanulmanyok", "tapasztalat") else s for s in sections]
+    education = next((i for i, s in enumerate(sections) if kind(s) == "tanulmanyok"), None)
+    work = next((i for i, s in enumerate(sections) if kind(s) == "tapasztalat"), None)
+    if education is not None and work is not None:
+        jobs = sum(1 for line in sections[work] if re.match(r"^\s*###\s", line))
+        experienced = jobs >= 2
+        if experienced != (work < education):
+            sections[education], sections[work] = sections[work], sections[education]
+    return "\n".join(head + [line for section in sections for line in section])
+
+
 def retracted_words(user_text: str) -> list[str]:
     """A felhasználó által visszavont adat szavai („a cég neve nem Aranyhíd Hotel, hanem Ezüsthíd Hotel” →
     „Aranyhíd”). Ezek a javítás után nem maradhatnak az önéletrajzban, akkor sem, ha korábban elhangzottak."""
@@ -881,7 +976,7 @@ _PLACEHOLDER = re.compile(r"(?i)^\s*(?:[-*•]\s*)?(tbd|todo|tba|n/a|nincs adat|
 
 def _finish(cv_markdown: str) -> str:
     lines = [line for line in format_phones(cv_markdown).splitlines() if not _PLACEHOLDER.match(line)]
-    cv_markdown = "\n".join(lines).strip()
+    cv_markdown = apply_conventions(add_exam_levels("\n".join(lines))).strip()
     return proofreader.drop_empty_headings(cv_markdown + "\n") if cv_markdown else ""
 
 
@@ -987,8 +1082,14 @@ async def chat_turn(llm: LLM, messages: list[CvChatMessage], cv_markdown: str) -
         raise LLMError("Az önéletrajz-interjú üres választ adott.")
 
     user_text = "\n".join(message.text for message in messages if message.role == "user")
+    # a táblázatból jövő nyelvi szint („középfokú nyelvvizsga” → B2) megerősített adat
+    user_text += "\n" + " ".join(sorted(exam_levels(user_text)))
+    # javításnál csak az érintett rész változik: az előző önéletrajzban cseréljük, a modell újraírását nem vesszük át
+    corrected = apply_correction(last.text, cv_markdown) if last.role == "user" else None
+    if corrected:
+        turn.cv_markdown = corrected[0]
     problems = unconfirmed(turn.cv_markdown, user_text)
-    if problems and deadline - loop.time() >= RETRY_MIN_TIME:
+    if problems and not corrected and deadline - loop.time() >= RETRY_MIN_TIME:
         retry_inputs = {
             **inputs,
             "rejected_draft": turn.cv_markdown,
@@ -1006,7 +1107,7 @@ async def chat_turn(llm: LLM, messages: list[CvChatMessage], cv_markdown: str) -
 
     if turn.topic not in TOPIC_IDS and turn.topic != DONE:
         turn.topic = next_topic(messages)
-    notes = []
+    notes = [corrected[1]] if corrected else []
     if problems:
         turn.cv_markdown = remove_unconfirmed(turn.cv_markdown, problems)
         notes.append(
