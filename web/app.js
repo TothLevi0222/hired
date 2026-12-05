@@ -35,6 +35,8 @@ const state = {
   autoKeyword: "",  // az önéletrajzból kitöltött keresőszó (a kézzel beírtat nem írjuk felül)
   keywordRequest: 0,
   maxRounds: 3,     // a szerver beállítása; e fölött a kör „javító kör”
+  step: 1,          // a varázsló éppen nyitott lépése (1–4)
+  maxStep: 1,       // eddig a lépésig lehet előre ugrani
 };
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -165,28 +167,61 @@ function reveal(node, block = "start") {
   if ($("follow").checked) node.scrollIntoView({ behavior: "smooth", block });
 }
 
-// --- oldalsáv és fejléc -----------------------------------------------------
+// --- lépésről lépésre (varázsló) ----------------------------------------------
 
-// Az oldalsáv lépései mutatják, hol tart a jelentkezés: kész, most ez jön, vagy még zárolva.
+// Egyszerre egy lépés van nyitva; a korábbiak összefoglaló sorként, a későbbiek zárolva látszanak.
+// A lépéssor, a blokkok és az alsó sáv mind ebből a függvényből frissül.
 function updateNav() {
-  const hasCv = Boolean($("cv-text").value.trim());
+  const cv = $("cv-text").value.trim();
   const hasPosting = Boolean($("posting-text").value.trim());
   const applying = state.running && state.runKind === "apply";
   const searching = state.running && state.runKind === "search";
-  const set = (id, status, meta, number) => {
+  const name = (cv.match(/^#\s+(.+)$/m) || [])[1];
+  const job = state.selectedJob;
+  const summaries = {
+    1: cv ? (name ? name.replace(/[*_`]/g, "").trim() : "Önéletrajz betöltve") : "Még nincs önéletrajz",
+    2: job ? [job.title, job.company].filter(Boolean).join(" · ") : hasPosting ? "Beillesztett hirdetés" : "Még nincs hirdetés",
+    3: applying ? ($("round-label").textContent || "Fut…") : state.result ? $("round-label").textContent : "Még nem indult",
+    4: state.result ? "Igazított önéletrajz, motivációs levél és hiánylista" : "",
+  };
+  const metas = {
+    1: cv ? "kész" : "hiányzik",
+    2: searching ? "keresés…" : hasPosting ? "kész" : "keresés vagy beillesztés",
+    3: applying ? "fut" : state.result ? "kész" : "7 ügynök",
+    4: state.result ? "kész" : "CV, levél, hiánylista",
+  };
+  ["nav-cv", "nav-posting", "nav-agents", "nav-result"].forEach((id, index) => {
+    const n = index + 1;
+    const status = n === state.step ? "active" : n <= state.maxStep ? "done" : "locked";
     const link = $(id);
     link.dataset.state = status;
-    link.querySelector(".nav-icon").textContent = status === "done" ? "✓" : number;
-    link.querySelector(".nav-meta").textContent = meta;
+    link.querySelector(".nav-icon").textContent = status === "done" ? "✓" : String(n);
+    link.querySelector(".nav-meta").textContent = n === state.step ? "most itt tartasz" : metas[n];
     if (status === "locked") link.setAttribute("aria-disabled", "true");
     else link.removeAttribute("aria-disabled");
-  };
-  set("nav-cv", hasCv ? "done" : "active", hasCv ? "kész" : "hiányzik", "1");
-  set("nav-posting", hasPosting ? "done" : hasCv ? "active" : "todo",
-    searching ? "keresés…" : hasPosting ? "kész" : "hiányzik", "2");
-  set("nav-agents", applying ? "active" : state.result ? "done" : hasCv && hasPosting ? "active" : "todo",
-    applying ? ($("round-label").textContent || "fut") : state.result ? "kész" : "", "3");
-  set("nav-result", state.result ? "done" : "locked", state.result ? "megnyitás" : "a futás után", "4");
+    if (status === "active") link.setAttribute("aria-current", "step");
+    else link.removeAttribute("aria-current");
+    const block = document.querySelector(`[data-block="${n}"]`);
+    block.dataset.state = status;
+    $(`summary-${n}`).textContent = summaries[n];
+  });
+  // Alsó sáv: a lépés fő művelete.
+  $("wizard-back").hidden = state.step === 1;
+  $("wizard-next").hidden = state.step === 2 || state.step === 4;
+  $("apply").hidden = state.step !== 2;
+  $("wizard-next").textContent = state.step === 1 ? "Tovább: álláshirdetés →" : "Tovább: kész anyag →";
+  $("wizard-next").disabled = state.step === 3 && !state.result;
+  $("wizard-info").textContent = state.step === 2 && job
+    ? `Kiválasztva: ${[job.title, job.company].filter(Boolean).join(" · ")}`
+    : `${state.step}. lépés a 4-ből`;
+}
+
+function goStep(step) {
+  state.step = step;
+  state.maxStep = Math.max(state.maxStep, step);
+  $("form-error").textContent = "";
+  updateNav();
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function setHeadline(title, sub) {
@@ -656,7 +691,7 @@ function showResult(event) {
     ? `Kész: ${event.scores.join(" → ")}${kept}${finalText} (elérte a ${event.target}-at)`
     : `Kész: ${event.scores.join(" → ")}${kept}${finalText} (a ${event.target} pontot nem érte el)`;
   $("round-label").classList.add("done");
-  reveal(card);
+  goStep(4);
 }
 
 // Nyelvi ellenőr: a beírt javítások, a jelzett (nem javított) sorok és az elvetett javaslatok az
@@ -1697,6 +1732,18 @@ async function init() {
   $("web-keyword").addEventListener("keydown", (event) => { if (event.key === "Enter") searchKeyword(); });
   $("web-url").addEventListener("keydown", (event) => { if (event.key === "Enter") searchUrl(); });
 
+  // Varázsló: lépésváltás az alsó sávból, a lépéssorból és az összefoglaló sorokból.
+  $("wizard-back").addEventListener("click", () => goStep(Math.max(1, state.step - 1)));
+  $("wizard-next").addEventListener("click", () => {
+    if (state.step === 1 && !$("cv-text").value.trim()) { $("form-error").textContent = "Előbb adj meg egy önéletrajzot."; return; }
+    goStep(state.step + 1);
+  });
+  document.querySelectorAll("[data-goto]").forEach((node) => node.addEventListener("click", (event) => {
+    event.preventDefault();
+    const step = Number(node.dataset.goto);
+    if (step <= state.maxStep) goStep(step);
+  }));
+
   $("apply").addEventListener("click", async () => {
     $("form-error").textContent = "";
     if (!$("cv-text").value.trim()) { $("form-error").textContent = "Előbb adj meg egy önéletrajzot."; return; }
@@ -1706,7 +1753,8 @@ async function init() {
     resetRunView({ keepRecommendations: true });
     // Ha a hirdetés az állásfelderítésből jött, az első ügynök munkája látszódjon tovább.
     if (state.selectedJob && state.scout) setAgent("scout", "done", state.scout.detail, state.scout.time);
-    reveal($("agents-card"));
+    state.maxStep = 3;  // új futás: a régi kész anyag nem nyitható
+    goStep(3);
     try {
       const run = await api("/api/apply", {
         cv_text: $("cv-text").value,
