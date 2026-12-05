@@ -239,6 +239,28 @@ def test_stream_endpoint_ends_with_the_full_turn(monkeypatch):
         assert bad.status_code == 422
 
 
+def test_contact_given_in_another_answer_is_kept():
+    """Éles mérés: „szoke eva vagyok, szeged, eva@…, frontend allast keresek” – az e-mail kimaradt, mert
+    nem az elérhetőség-kérdésre jött."""
+    import asyncio
+
+    from hired.agents.cv_interviewer import CvChatMessage, chat_turn
+    from hired.models import CvChatModelTurn
+
+    class _Lazy:
+        mode = model = label = "test"
+
+        async def structured(self, *, agent, **_kwargs):
+            if agent != "cv_interviewer":
+                raise RuntimeError("nincs")
+            return CvChatModelTurn(reply="Telefon?", topic="elerhetoseg", cv=CvData(name="Szőke Éva", contacts=["Szeged"]))
+
+    messages = [CvChatMessage(role="bot", text="Neved?", topic="nev"),
+                CvChatMessage(role="user", text="Szőke Éva vagyok, Szeged, eva.szoke@example.com, frontend állást keresek")]
+    turn, _ = asyncio.run(chat_turn(_Lazy(), messages, ""))
+    assert "eva.szoke@example.com" in turn.cv_markdown and turn.cv_markdown.count("Szeged") == 1
+
+
 def test_item_heading_without_bullets_is_content():
     """Éles mérés: a felsorolás nélküli tanulmány-tételek („### BSc – SZTE”) kiestek az önéletrajzból."""
     md = "# Kiss Anna\n\n## Tanulmányok\n### BSc – SZTE (2021–2024)\n\n## Projektek\n"

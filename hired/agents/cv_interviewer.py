@@ -1315,6 +1315,8 @@ async def chat_turn(
     data, problems = cvd.verify(data, user_messages)
     if not (pair and notes):
         data, _floor_problems = cvd.verify(cvd.fill_missing_facts(data, cvd.parse(assemble_cv(sources))), user_messages)
+        # bármelyik válaszban megadott elérhetőség („szoke eva vagyok, szeged, eva@…”) is bekerül, ha hiányzik
+        data = cvd.merge(cvd.CvData(contacts=list(contact_tokens(user_messages).values())), data)
     turn = CvChatTurn(
         reply=answer.reply, topic=answer.topic, cv_markdown=cvd.render(data), done=answer.done,
         cv_data=data.model_dump(),
