@@ -604,6 +604,41 @@ CV_CHAT_TIMEOUT = cv_interviewer.TURN_BUDGET + 10
 async def cv_chat(request: CvChatRequest) -> dict:
     """Önéletrajz-interjú: a felhasználó válaszaiból lépésenként önéletrajz készül (önéletrajz nélkül
     érkezőknek). A böngésző minden körben a teljes beszélgetést küldi; a szerver nem tárol semmit."""
+    return await _cv_chat_turn(request)
+
+
+@app.post("/api/cv/chat/stream")
+async def cv_chat_stream(request: CvChatRequest) -> StreamingResponse:
+    """Ugyanaz, mint a /api/cv/chat, de a bot válasza már gépelés közben, soronként jön (NDJSON):
+    {"type": "reply", "text": …} többször, a végén {"type": "turn", …a teljes kör…}. A végleges válasz
+    a „turn”-ben van – a kód (lezárás, rákérdezés) még megváltoztathatja a streamelt szöveget."""
+    _check_chat(request)
+    queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+    def on_reply(text: str) -> None:
+        queue.put_nowait(json.dumps({"type": "reply", "text": text}, ensure_ascii=False))
+
+    async def run() -> None:
+        try:
+            turn = await _cv_chat_turn(request, on_reply)
+            queue.put_nowait(json.dumps({"type": "turn", **turn}, ensure_ascii=False))
+        except HTTPException as exc:
+            queue.put_nowait(json.dumps({"type": "error", "detail": exc.detail}, ensure_ascii=False))
+        finally:
+            queue.put_nowait(None)
+
+    task = asyncio.create_task(run())
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+    async def lines():
+        while (line := await queue.get()) is not None:
+            yield line + "\n"
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+
+def _check_chat(request: CvChatRequest) -> None:
     if len(json.dumps(request.cv_data, ensure_ascii=False)) > MAX_TEXT:
         raise HTTPException(status_code=422, detail="Az önéletrajz túl hosszú lett.")
     if sum(len(message.text) for message in request.messages) > MAX_TEXT:
@@ -611,12 +646,17 @@ async def cv_chat(request: CvChatRequest) -> dict:
     for message in request.messages:
         if message.role not in ("bot", "user"):
             raise HTTPException(status_code=422, detail="Ismeretlen üzenettípus.")
+
+
+async def _cv_chat_turn(request: CvChatRequest, on_reply=None) -> dict:
+    _check_chat(request)
+    for message in request.messages:
         message.text = orchestrator.strip_hidden(message.text)
     last = request.messages[-1] if request.messages else None
     typed = last.text if last is not None and last.role == "user" else None
     try:
         turn, note = await asyncio.wait_for(
-            cv_interviewer.chat_turn(llm, request.messages, request.cv_markdown, request.cv_data),
+            cv_interviewer.chat_turn(llm, request.messages, request.cv_markdown, request.cv_data, on_reply),
             timeout=CV_CHAT_TIMEOUT,
         )
     except Exception as exc:  # időtúllépés, modellhiba: a szabályalapú kérdező kérdez tovább

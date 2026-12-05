@@ -181,6 +181,64 @@ def test_privacy_notice_contact_placeholders_and_injection():
     assert turn.reply == INSTRUCTION_REPLY
 
 
+def test_partial_reply_is_read_from_streamed_json():
+    from hired.agents.cv_interviewer import partial_reply
+
+    assert partial_reply('{"reply": "Szia! Mi a neved') == "Szia! Mi a neved"
+    assert partial_reply('{"reply": "Első sor\\nmásodik \\"idézet\\" vége", "topic"') == 'Első sor\nmásodik "idézet" vége'
+    assert partial_reply('{"reply": "félbevágott \\') == "félbevágott "
+    assert partial_reply('{"topic": "nev"') == ""
+
+
+def test_chat_turn_streams_the_reply_with_real_contacts():
+    """Streamelés: a válasz darabjai gépelés közben mennek a felületre, a helyőrző helyén a valódi adat."""
+    import asyncio
+
+    from hired.agents.cv_interviewer import CvChatMessage, chat_turn
+    from hired.llm import stream_sink
+    from hired.models import CvChatModelTurn
+
+    class _Typing:
+        mode = model = label = "test"
+
+        async def structured(self, *, agent, **_kwargs):
+            if agent != "cv_interviewer":
+                raise RuntimeError("nincs")
+            sink = stream_sink.get()
+            for partial in ('{"reply": "Köszi', '{"reply": "Köszi! A [EMAIL-1] cím', '{"reply": "Köszi! A [EMAIL-1] címre írunk."'):
+                sink(partial)
+            return CvChatModelTurn(reply="Köszi! A [EMAIL-1] címre írunk.", topic="tanulmanyok",
+                                   cv=CvData(contacts=["[EMAIL-1]"]))
+
+    messages = [CvChatMessage(role="bot", text="?", topic="elerhetoseg"),
+                CvChatMessage(role="user", text="anna@example.com")]
+    seen: list[str] = []
+    turn, _ = asyncio.run(chat_turn(_Typing(), messages, "", None, seen.append))
+    assert seen == ["Köszi", "Köszi! A anna@example.com cím", "Köszi! A anna@example.com címre írunk."]
+    assert turn.reply == "Köszi! A anna@example.com címre írunk." and "anna@example.com" in turn.cv_markdown
+
+
+def test_stream_endpoint_ends_with_the_full_turn(monkeypatch):
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from hired import config, server
+    from hired.mock_llm import MockLLM
+
+    monkeypatch.setattr(config, "MOCK_DELAY", 0)
+    monkeypatch.setattr(server, "llm", MockLLM())
+    with TestClient(server.app) as client:
+        messages = [{"role": "bot", "text": "Neved?", "topic": "nev"}, {"role": "user", "text": "Kiss Anna"}]
+        with client.stream("POST", "/api/cv/chat/stream", json={"messages": messages}) as response:
+            assert response.status_code == 200
+            events = [json.loads(line) for line in response.iter_lines() if line.strip()]
+        assert events[-1]["type"] == "turn" and events[-1]["cv_markdown"].startswith("# Kiss Anna")
+        assert events[-1]["progress"] == "1/9"
+        bad = client.post("/api/cv/chat/stream", json={"messages": [{"role": "system", "text": "x"}]})
+        assert bad.status_code == 422
+
+
 def test_item_heading_without_bullets_is_content():
     """Éles mérés: a felsorolás nélküli tanulmány-tételek („### BSc – SZTE”) kiestek az önéletrajzból."""
     md = "# Kiss Anna\n\n## Tanulmányok\n### BSc – SZTE (2021–2024)\n\n## Projektek\n"

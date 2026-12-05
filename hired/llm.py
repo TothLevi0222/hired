@@ -11,9 +11,10 @@ Három megvalósítás van ugyanazzal a felülettel:
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import re
-from typing import Protocol, TypeVar
+from typing import Callable, Protocol, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -21,6 +22,10 @@ from pydantic import BaseModel, ValidationError
 from . import config
 
 T = TypeVar("T", bound=BaseModel)
+
+# Ha be van állítva, a streamelt válasz eddig megjött szövegét kapja (az önéletrajz-chatbot a kérdést már
+# gépelés közben mutatja). Csak az OpenAI-kompatibilis réteg (API-kulcs, OmniRoute) streamel; máshol nincs hatása.
+stream_sink: contextvars.ContextVar[Callable[[str], None] | None] = contextvars.ContextVar("stream_sink", default=None)
 
 # Ezeknél a modelleknél kérünk szerveroldali tartalékmodellt elutasítás esetére.
 _FALLBACK_MODELS = {
@@ -636,6 +641,9 @@ class OpenAICompatLLM:
                     delta = choice.get("delta") or {}
                     if isinstance(delta.get("content"), str):
                         parts.append(delta["content"])
+                        sink = stream_sink.get()
+                        if sink is not None:
+                            sink("".join(parts))  # az eddig megjött szöveg (a chatbot gépelés közben mutatja)
                     finish = choice.get("finish_reason") or finish
             self._note_served(served)
             return 200, "".join(parts), finish

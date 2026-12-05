@@ -30,7 +30,7 @@ import unicodedata
 
 from pydantic import BaseModel
 
-from ..llm import LLM, LLMError
+from ..llm import LLM, LLMError, stream_sink
 from ..models import CvChatModelTurn, CvChatTurn, CvData
 from . import fact_checker, proofreader
 
@@ -1217,8 +1217,35 @@ def _used_backup(llm: LLM) -> bool:
     return "cv_interviewer" in getattr(llm, "backup_agents", set())
 
 
+_PARTIAL_REPLY = re.compile(r'"reply"\s*:\s*"((?:[^"\\]|\\.)*)')
+
+
+def partial_reply(text: str) -> str:
+    """A modell félkész JSON-válaszából az eddig megjött „reply” szöveg (a streameléshez)."""
+    match = _PARTIAL_REPLY.search(text)
+    if not match:
+        return ""
+    raw = re.sub(r"\\u[0-9a-fA-F]{0,3}$|\\$", "", match.group(1))  # félbevágott escape a végén
+    try:
+        return json.loads(f'"{raw}"')
+    except ValueError:
+        return ""
+
+
+def _reply_sink(on_reply, tokens: dict[str, str]):
+    sent = {"text": ""}
+
+    def sink(text: str) -> None:
+        reply = unmask(partial_reply(text), tokens)
+        if reply and reply != sent["text"]:
+            sent["text"] = reply
+            on_reply(reply)
+
+    return sink
+
+
 async def chat_turn(
-    llm: LLM, messages: list[CvChatMessage], cv_markdown: str, cv_data: dict | None = None
+    llm: LLM, messages: list[CvChatMessage], cv_markdown: str, cv_data: dict | None = None, on_reply=None
 ) -> tuple[CvChatTurn, str]:
     """(a bot következő köre, megjegyzés a felületnek).
 
@@ -1254,7 +1281,12 @@ async def chat_turn(
         # amit a kód már kivett, mert nem a felhasználótól jött (a korábbi bot-üzenetekből; a szerver nem tárol)
         "rejected_claims": "\n".join(rejected_claims(messages)) or "(nincs)",
     }
-    answer = await asyncio.wait_for(_ask(llm, inputs), timeout=FIRST_CALL_TIMEOUT)
+    token = stream_sink.set(_reply_sink(on_reply, tokens)) if on_reply else None
+    try:
+        answer = await asyncio.wait_for(_ask(llm, inputs), timeout=FIRST_CALL_TIMEOUT)
+    finally:
+        if token is not None:
+            stream_sink.reset(token)
     model_cv = _model_cv(answer)
     for token, value in tokens.items():  # a helyőrzők helyére a valódi elérhetőség
         model_cv = replace_in_data(model_cv, token, value)

@@ -1069,11 +1069,48 @@ function setupCvChat(onUse) {
     syncApproval();
   };
 
+  // A bot válasza soronként érkezik (NDJSON): gépelés közben a „reply” darabok, a végén a teljes kör.
+  async function chatTurn(body, onReply) {
+    const response = await fetch("/api/cv/chat/stream", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    if (!response.ok || !response.body) {
+      const data = await response.json().catch(() => ({}));
+      const detail = Array.isArray(data.detail) ? data.detail.map((item) => item.msg).join("; ") : data.detail;
+      throw new Error(detail || `Hiba (${response.status})`);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let turn = null;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let index;
+      while ((index = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, index);
+        buffer = buffer.slice(index + 1);
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === "reply") onReply(event.text);
+        else if (event.type === "turn") turn = event;
+        else if (event.type === "error") throw new Error(event.detail);
+      }
+    }
+    if (!turn) throw new Error("A válasz megszakadt.");
+    return turn;
+  }
+
   async function step() {
     setBusy(true);
     const typing = addBubble("bot typing", "…");
     try {
-      const turn = await api("/api/cv/chat", { messages: chat.messages, cv_markdown: chat.cv, cv_data: chat.data });
+      const turn = await chatTurn({ messages: chat.messages, cv_markdown: chat.cv, cv_data: chat.data }, (text) => {
+        typing.classList.remove("typing");
+        typing.textContent = text;
+        $("cv-chat-log").scrollTop = $("cv-chat-log").scrollHeight;
+      });
       typing.remove();
       // Ékezet nélkül beírt válasz: a beszélgetésben az ékezetes alak marad (a buborék a beírtat mutatja).
       if (turn.accented_user_text && chat.messages.at(-1)?.role === "user") {
