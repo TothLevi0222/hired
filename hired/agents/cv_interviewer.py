@@ -1297,8 +1297,12 @@ async def chat_turn(
     _close(turn, messages)
     _break_loop(turn, messages)
     question = date_question(messages[-1].text) if messages[-1].role == "user" else ""
+    conflict = contradiction_question(messages)
     if messages[-1].role == "user" and INSTRUCTION.search(messages[-1].text):
         turn.done, turn.reply = False, INSTRUCTION_REPLY
+    elif conflict:  # ellentmondás: visszakérdez, és ebben a körben az önéletrajz nem változik
+        turn.done, turn.topic, turn.reply = False, turn.topic if turn.topic != DONE else next_topic(messages), conflict
+        turn.cv_markdown, turn.cv_data = cvd.render(previous), previous.model_dump()
     elif question:  # a lezárás is várjon: előbb tisztázzuk az időszakot
         turn.done, turn.reply = False, question
     elif problems and not turn.done and turn.topic != DONE and not _asked_back_recently(messages):
@@ -1309,6 +1313,42 @@ async def chat_turn(
 
 
 _DATE_RANGE = re.compile(r"\b((?:19|20)\d\d)\s*[–-]\s*((?:19|20)\d\d)\b")
+_YEAR = re.compile(r"\b(?:19|20)\d\d\b")
+# Dátumállítás egy korábban említett helyről („a Lidlnél 2020-ban kezdtem”, „2021-ig voltam ott”).
+_DATE_CLAIM = re.compile(r"kezd|óta|[-‑]?t[óő]l\b|[-‑]?ig\b|befejez|végez|abbahagy|kilép|jöttem el|voltam", re.I)
+CONTRADICTION_START = "Korábban azt írtad"
+
+
+def contradiction_question(messages: list[CvChatMessage]) -> str:
+    """Ha a felhasználó egy korábban évszámmal említett helyről (cég, iskola) most más évszámot mond, a kód
+    visszakérdez – nem dönt helyette, és ebben a körben nem írja át az önéletrajzot. (Éles mérésen a modell
+    ilyenkor nem kérdezett vissza.)"""
+    users = [m.text for m in messages if m.role == "user"]
+    if len(users) < 2:
+        return ""
+    last = users[-1]
+    previous_bot = next((m.text for m in reversed(messages) if m.role == "bot"), "")
+    if previous_bot.startswith(CONTRADICTION_START) or correction(last) or not _DATE_CLAIM.search(last):
+        return ""  # a visszakérdezésre adott választ és a javítást nem kérdezzük újra
+    years = set(_YEAR.findall(last))
+    if not years:
+        return ""
+    names = [w for w in _WORD.findall(last) if w[:1].isupper() and len(w) >= 3]
+    for earlier in reversed(users[:-1]):
+        earlier_years = set(_YEAR.findall(earlier))
+        if not earlier_years or not years - earlier_years:
+            continue
+        for name in names:
+            stem = _plain(name)
+            for word in _WORD.findall(earlier):
+                other = _plain(word)
+                if word[:1].isupper() and _shared_prefix(stem, other) >= max(4, 0.6 * min(len(stem), len(other))):
+                    before = "–".join(sorted(earlier_years))
+                    return (
+                        f"{CONTRADICTION_START}, hogy {word} – {before}, most pedig {', '.join(sorted(years))}. "
+                        "Melyik a helyes?"
+                    )
+    return ""
 
 
 def date_question(text: str) -> str:

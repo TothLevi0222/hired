@@ -362,6 +362,31 @@ async def test_two_skips_in_a_row_move_on_to_the_next_missing_topic():
     assert turn.topic == "cel" and turn.reply == "Milyen munkát vagy pozíciót keresel?"
 
 
+@pytest.mark.anyio
+async def test_contradicting_year_is_asked_back_and_cv_is_not_changed():
+    """Éles mérés: „2019–2021 a Lidlnél”, később „a Lidlnél 2020-ban kezdtem” – a modell nem kérdezett vissza."""
+    before = "# Kiss Anna\n\n## Munkatapasztalat\n### Raktáros – Lidl (2019–2021)\n"
+    messages = MESSAGES + [
+        CvChatMessage(role="bot", text="Munka?", topic="tapasztalat"),
+        CvChatMessage(role="user", text="2019-2021 raktáros voltam a Lidlnél."),
+        CvChatMessage(role="bot", text="Projekt?", topic="projektek"),
+        CvChatMessage(role="user", text="Most jut eszembe, a Lidlnél 2020-ban kezdtem."),
+    ]
+    turn, _ = await chat_turn(_ScriptedLLM("# Kiss Anna\n\n## Munkatapasztalat\n### Raktáros – Lidl (2020–2021)\n"), messages, before)
+    assert turn.reply.startswith("Korábban azt írtad") and "Lidl" in turn.reply and "Melyik a helyes?" in turn.reply
+    assert "(2019–2021)" in turn.cv_markdown and not turn.done
+    # a visszakérdezésre adott választ már nem kérdezi újra
+    messages += [CvChatMessage(role="bot", text=turn.reply, topic=turn.topic),
+                 CvChatMessage(role="user", text="2020-ban kezdtem, a 2019 elírás volt.")]
+    turn, _ = await chat_turn(_ScriptedLLM("# Kiss Anna\n\n## Munkatapasztalat\n### Raktáros – Lidl (2020–2021)\n"), messages, before)
+    assert not turn.reply.startswith("Korábban") and "(2020–2021)" in turn.cv_markdown
+    # új adat ugyanarról a helyről, dátumállítás nélkül: nincs visszakérdezés
+    assert cv_interviewer.contradiction_question(messages[:-3] + [
+        CvChatMessage(role="bot", text="?", topic="projektek"),
+        CvChatMessage(role="user", text="A Lidlben 2020-ban kaptam egy díjat."),
+    ]) == ""
+
+
 def test_progress_and_skipped_topics_are_counted_by_code():
     messages = [
         CvChatMessage(role="bot", text="Neved?", topic="nev"), CvChatMessage(role="user", text="Kiss Anna"),

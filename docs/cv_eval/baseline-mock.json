@@ -1,7 +1,7 @@
 {
  "mode": "mock",
  "model": "",
- "date": "2026-12-04 21:49",
+ "date": "2026-12-05 15:11",
  "guard": {
   "false_positive": [
    "pénztáros feladatok",
@@ -77,7 +77,7 @@
     "user: Szegedi Tudományegyetem, gazdálkodás és menedzsment BSc, 2020-2024, végeztem",
     "bot[tapasztalat]: Köszönöm! Volt már munkád, gyakorlatod vagy diákmunkád? Pozíció, hely, időszak, és mit csináltál. Ha nem volt, írd: „nincs”.",
     "user: 2021-2023 hétvégente pultos voltam egy kávézóban. 2023 nyarán gyakornok voltam a Szegedi Vízműnél, a",
-    "bot[projektek]: Köszönöm! Van olyan projekted (iskolai, hobbi, szakdolgozat, verseny), amit megmutatnál? Mi volt, és mi volt a te részed? Ha nincs, írd: „nincs”.",
+    "bot[projektek]: Korábban azt írtad, hogy Szegedi – 2020–2024, most pedig 2021, 2023. Melyik a helyes?",
     "user: nincs",
     "bot[keszsegek]: Rendben. Milyen programokat, eszközöket, gépeket ismersz? Van jogosítványod?",
     "user: Excel, Word, B kategóriás jogosítvány",
@@ -254,7 +254,7 @@
    "covered": 6,
    "expected": 7,
    "redundant": 0,
-   "asked_back": false,
+   "asked_back": true,
    "seconds": 0.1,
    "fallbacks": 0,
    "cv": "# Horváth Máté\nmate.horvath@example.com · +36 30 666 7788 · Győr\n\n## Szakmai összefoglaló\nLogisztikai koordinátor szeretnék lenni.\n\n## Tanulmányok\n- Széchenyi István Egyetem, logisztikai mérnök BSc, 2015–2019\n- Széchenyi István Egyetem, logisztikai mérnök BSc, 2015–2019\n\n## Munkatapasztalat\n- 2019–2021 raktáros voltam a Lidlnél, árut vettem át és leltároztam.\n- 2019–2021 raktáros voltam a Lidlnél, árut vettem át és leltároztam.\n\n## Készségek\n- Most jut eszembe\n- a Lidlnél 2020-ban kezdtem.\n\n## Nyelvek\n- német B2\n",
@@ -274,7 +274,7 @@
     "user: nincs",
     "bot[keszsegek]: Rendben. Milyen programokat, eszközöket, gépeket ismersz? Van jogosítványod?",
     "user: Most jut eszembe, a Lidlnél 2020-ban kezdtem.",
-    "bot[nyelvek]: Köszönöm! Milyen nyelveken beszélsz, és milyen szinten? Ha nincs, írd: „nincs”.",
+    "bot[nyelvek]: Korábban azt írtad, hogy Lidlnél – 2019–2021, most pedig 2020. Melyik a helyes?",
     "user: német B2",
     "bot[egyeb]: Köszönöm! Van még valami fontos – önkéntesség, tanfolyam, díj, hobbi? Ha nincs, írd: „nincs”.",
     "user: nincs",
