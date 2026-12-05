@@ -2,7 +2,7 @@
 
 **H**opefully **I**'ll **R**eally be **E**mploye**D** – többügynökös jelentkezés-asszisztens álláskeresőknek.
 
-Ha még nincs önéletrajzod, az **„Önéletrajz készítése beszélgetéssel”** gombbal a HIRED témánként kikérdez (név, elérhetőség, cél, tanulmányok, tapasztalat, projektek, készségek, nyelvek), a részletekre is rákérdez (feladatok, eszközök, időszak), és a válaszaidból élő előnézettel, igényesen megfogalmazott önéletrajzot állít össze. Megfogalmazni szabad, új adatot hozzáadni nem: a kód minden körben ellenőrzi, hogy a számok, az elérhetőségek, a nevek, a technológiák, a tulajdonság- és szintszavak, a tételek címsorai, a készség- és nyelvlista, valamint a folyó szöveg mondatai a te válaszaidból jönnek-e. Ha valami nem onnan jön, a modell egyszer visszakapja javításra, utána a kód kiveszi, és a chat megmutatja, mit vett ki. Ha ékezet nélkül válaszolsz, a HIRED ékezetesíti a választ (csak az ékezet és a kis-nagybetű változhat, az elérhetőség és a számok nem). Ha kétszer egymás után azt írod, „kész”, vagy minden témán végigértetek, a HIRED lezárja az interjút. A kész önéletrajzot jóvá kell hagynod, mielőtt a HIRED használná, vagy letölthetnéd. A PDF-, Word- és Markdown-feltöltés ugyanúgy megmarad.
+Ha még nincs önéletrajzod, az **„Önéletrajz készítése beszélgetéssel”** gombbal a HIRED témánként kikérdez (név, elérhetőség, cél, tanulmányok, tapasztalat, projektek, készségek, nyelvek), a részletekre is rákérdez (feladatok, eszközök, eredmény, időszak), és a válaszaidból élő előnézettel önéletrajzot állít össze; a haladást „x/9 téma” mutatja. Megfogalmazni szabad, új adatot hozzáadni nem: a modell az önéletrajzot tételenként adja meg, mindegyiknél jelölve, melyik válaszodból származik, a kód pedig mezőnként ellenőrzi. Csak a hibás mező vagy tagmondat esik ki, és a chat rá is kérdez („Kivettem, hogy …”). Amit elmondtál, nem veszhet el: ha a modell kihagyja, a saját szavaid kerülnek be. A formát (sorrend, dátum, nyelvvizsga-szint, telefonszám) a kód adja. Ha ékezet nélkül válaszolsz, a HIRED ékezetesíti a választ (csak az ékezet és a kis-nagybetű változhat, az elérhetőség és a számok nem). Ha egy cégnél vagy iskolánál korábban más évszámot mondtál, visszakérdez, és addig nem írja át az önéletrajzot. A bot válasza gépelés közben jelenik meg (API-kulcsos és OmniRoute-os módban). A „nincs több” csak az adott kérdést hagyja ki; lezárás előtt a HIRED felsorolja a hiányzó témákat, és megerősítést kér. AI-módban az első kérdés előtt adatkezelési tájékoztatót kapsz, és az e-mail-címed, a telefonszámod és a linkjeid helyőrzővel mennek a modellhez. A beszélgetés a böngésződben megmarad (a szerver nem tárolja), és az „Adataim törlése” gombbal törölhető. A kész önéletrajzot jóvá kell hagynod, mielőtt a HIRED használná, vagy letölthetnéd. A PDF-, Word- és Markdown-feltöltés ugyanúgy megmarad.
 
 Bemásolod az álláshirdetést és az önéletrajzodat, és kapsz egy hirdetéshez igazított önéletrajzot, egy motivációs levelet, egy hiánylistát és körönkénti toborzói pontszámot. A részletes terv: [HIRED – projektösszefoglaló.pdf](HIRED%20–%20projektösszefoglaló.pdf).
 
@@ -63,7 +63,7 @@ Az éles módhoz másold le a `.env.example` fájlt `.env` néven, és írd bele
 
 ## Saját vagy tanári API-kulcs
 
-**A legegyszerűbb, bárkinek:** a felület bal oldalsávján az **API-kulcs** gomb. Ide bárki bemásolhatja a saját kulcsát (OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral vagy egy egyetemi gateway kulcsát). A HIRED kipróbálja, és újraindítás nélkül átvált rá. A „Megjegyzés ezen a gépen” bejelölésével a következő indításkor is ez marad (a `.env`-be kerül). A kulcs csak az adott gépen marad, és a felületre sosem kerül vissza. Ugyanitt a **Mock mód** gombbal kulcs nélkül is folytatható a bemutató.
+**A legegyszerűbb, bárkinek:** a felület fejlécében az **API-kulcs** gomb. Ide bárki bemásolhatja a saját kulcsát (OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral vagy egy egyetemi gateway kulcsát). A HIRED kipróbálja, és újraindítás nélkül átvált rá. A „Megjegyzés ezen a gépen” bejelölésével a következő indításkor is ez marad (a `.env`-be kerül). A kulcs csak az adott gépen marad, és a felületre sosem kerül vissza. Ugyanitt a **Mock mód** gombbal kulcs nélkül is folytatható a bemutató.
 
 ### Parancssorból (a tanári kulcshoz ajánlott, mert teljes próbafutást is végez)
 
@@ -109,7 +109,7 @@ A láthatatlan tartalmat (HTML-megjegyzés, nulla szélességű karakterek) a HI
 
 ## Interjúfigyelő: állásinterjúk a naptárba
 
-Ha be van állítva a saját postafiók, a HIRED – amíg fut – **15 percenként** átnézi az utolsó két hét leveleit (bármelyik feladótól, **csak olvasásra**), és a felismert állásinterjúkat naptárba teszi. Az oldalsáv **Interjúk** gombja mutatja a listát; az **Átnézés most** gomb kézzel is elindítja, a demó-postafiókon (`data/demo/interview_inbox/`) kulcs nélkül is kipróbálható.
+Ha be van állítva a saját postafiók, a HIRED – amíg fut – **15 percenként** átnézi az utolsó két hét leveleit (bármelyik feladótól, **csak olvasásra**), és a felismert állásinterjúkat naptárba teszi. A fejléc **Interjúk** gombja mutatja a listát; az **Átnézés most** gomb kézzel is elindítja, a demó-postafiókon (`data/demo/interview_inbox/`) kulcs nélkül is kipróbálható.
 
 - **Első lépés: az adatkezelés megerősítése.** A saját postafiókot az interjúfigyelő csak akkor olvassa (se a háttérben, se gombnyomásra), ha az Interjúk ablakban elolvastad és megerősítetted a tájékoztatót: mit olvas, mi marad a gépen, mi kerül ki és kihez (a beállított modellszolgáltató neve és címe; mock módban semmi), mit tárol és hol. A hozzájárulás egy postafiókra és egy modellszolgáltatóra szól (`data/local/interjufigyelo_hozzajarulas.json`): ha bármelyik változik, újra meg kell erősíteni. Bármikor visszavonható; a figyelés azonnal leáll, és kérésre minden tárolt interjúadat törlődik. A kitalált levelekből álló demó-postafiókhoz nem kell.
 - **Előszűrés helyben:** a modell csak azokat a leveleket látja, amelyekben interjúról lehet szó (interjú, interview, elbeszélgetés…); az állásértesítők és a postafiók többi levele nem jut el hozzá. Egy levelet csak egyszer néz meg.
@@ -133,6 +133,7 @@ hired/
     critic.py          HR-kritikus – szempontonkénti 1–10 pont
     proofreader.py     nyelvi ellenőr – helyesírás, nyelvtan, központozás, fordítás minden végleges anyagon; üres címek ki
     cv_interviewer.py  önéletrajz-interjú – chatbot azoknak, akiknek még nincs önéletrajzuk
+    cv_data.py         az interjú önéletrajzának adatmodellje: megjelenítés, visszaolvasás, mezőnkénti tényvédelem forrással
     interview_finder.py interjúfigyelő – interjúmeghívó felismerése, időpont kiolvasása és kódszintű ellenőrzése
   rubrics.py         a kritikus szempontrendszere szintenként
   models.py          az ügynökök közti adatszerkezetek (= a modell kimeneti sémái)
@@ -150,9 +151,9 @@ hired/
   server.py          FastAPI: REST + élő eseményfolyam (SSE), méretkorlátok, Host-ellenőrzés
 web/                 a felület (sima HTML/CSS/JS, build nélkül)
 data/demo/           tíz kitalált önéletrajz (informatika, egészségügy, mérnöki, szakmunka, kereskedelem, pénzügy, oktatás), demó-postafiók, demó interjú-postafiók, elmentett hirdetések
-tests/               395 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
+tests/               410 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
 beadas/              a kurzus leadandó anyagai, leadásonként egy mappában
-docs/                VALTOZASNAPLO.md – mi változott és mikor, a legújabb felül; MUKODES_JEGYZET.md – mi működik most és hogyan;
+docs/                VALTOZASNAPLO.md – mi változott és mikor, a legújabb felül; MUKODES_JEGYZET.md – mi működik most és hogyan; CHATBOT_TUDASA.md – mit tud az önéletrajz-chatbot, mérésekkel;
                      cv_eval/ – az önéletrajz-interjú mérőkészletének alapvonalai (mock és éles)
 ```
 

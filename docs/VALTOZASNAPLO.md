@@ -2,13 +2,42 @@
 
 Mi változott és mikor, a legújabb felül. A „Folyamatban” rész a még nem commitolt munkát mutatja, a dátumos részek a git-előzményekből készülnek (zárójelben a commit).
 
-_Utolsó frissítés: 2026-12-04 14:55_
+_Utolsó frissítés: 2026-12-05 17:00_
 
 ## Folyamatban (még nincs commitolva)
 
-Jelenleg nincs.
+Nincs.
+
+## 2026-12-05
+
+A GitHubon (`a4acb1f`…`e226b59`, 4 commit):
+
+- **Új felület: lépésről lépésre varázsló** (`e226b59`): az oldalsávos elrendezés helyett felül fejléc (HIRED, módjelző, Interjúk, Postafiók, API-kulcs), alatta lépéssor: Önéletrajz → Álláshirdetés → Készítés → Kész anyag. Egyszerre egy lépés van nyitva; a kész lépések összefoglaló sorok „Módosítás” gombbal, a későbbiek zárolva. Alul rögzített sáv: Vissza / Tovább / „Tovább: anyag készítése”, mellette a kiválasztott hirdetés. A futás a 3. lépésben látszik, az eredménnyel magától megnyílik a 4. Világos, petrolkék paletta, Inter betűtípus; a rendszer szerinti sötét mód megszűnt. Fájlok: `web/index.html`, `web/style.css`, `web/app.js`. Új végpont, környezeti változó és teszt nincs.
+- **Visszakérdezés ellentmondásnál** (`a4acb1f`): ha egy korábban évszámmal említett cégről vagy iskoláról később más évszámot mondasz, a chat visszakérdez („Korábban azt írtad … Melyik a helyes?”), és addig nem írja át az önéletrajzot. Ezt már a kód ellenőrzi, nem a modellre bízza.
+- **A bot válasza gépelés közben jelenik meg** (`211c290`): nem kell kivárni a teljes kört. Új végpont: `POST /api/cv/chat/stream` (NDJSON: közben `reply` sorok, a végén a teljes kör `turn` sorban); a `/api/cv/chat` változatlanul megmarad. API-kulcsos és OmniRoute-os módban streamel, Claude- és mock módban a válasz egyben jön.
+- **Bármelyik válaszban megadott elérhetőség bekerül** (`ebee609`): ha az e-mail-címet, a telefonszámot vagy a linket nem az elérhetőségre vonatkozó kérdésre adod meg, és az önéletrajzból még hiányzik, akkor is bekerül.
+- **Végső éles mérés** (`ebee609`, gpt-oss-20b, két futás): kitalált adat 0/0, hiányzó tény 6/5, témalefedés 58–60/64, lezárás 9/9 (a munka kezdetén: hiányzó tény 25–27, lefedés 40–43). Az eredmények a `docs/cv_eval/` mappában (`complete-*`).
+  Új környezeti változó és függőség nincs. Tesztek: 405 → 410.
+- **Új leírás: mit tud most az önéletrajz-chatbot** (`docs/CHATBOT_TUDASA.md`): hogyan beszélget, hogyan védi a tényeket, mi a forma, és a mérési eredmények a munka előtt és után.
 
 ## 2026-12-04
+
+A GitHubon (`e21f6b5`…`43850af`, 12 commit):
+
+- **Az önéletrajz-interjú megmarad a böngészőben** (`0a7760e`): a beszélgetés helyben, a böngészőben mentődik, így újratöltés után folytatható; új „Adataim törlése” gomb, figyelmeztetés az oldal bezárásakor, és érthető hibaüzenet a chatben. A szerver továbbra sem tárol semmit.
+- **Adatkezelés az önéletrajz-interjúban** (`a86dfa8`, `4d045b7`): AI-módban az első kérdés előtt adatkezelési tájékoztató jelenik meg. Az e-mail-cím, a telefonszám és a link helyőrzővel megy a modellhez, bármilyen formában írták; a végleges önéletrajzba a kód teszi vissza. Az utasításszerű üzenet nem számít forrásnak, így promptinjekcióval nem kerülhet adat az önéletrajzba.
+- **Rövidebb időkorlát** (`ee68a3b`): egy modellhívásra legfeljebb 45, egy körre 80 mp-et vár.
+- **Éles mérés a változások előtt és után** (`43850af`, gpt-oss-20b modellel): hiányzó tény 25–27 → 2–5, témalefedés 40–43 → 60–62/64, kitalált adat 0, lezárás 8–9/9; a körök száma nagyjából kétszeres lett.
+
+- **Önéletrajz-interjú strukturált adatmodellel** (`7103b40`, `80c077d`, `6342ea1`): a modell már nem kész Markdownt ír, hanem strukturált önéletrajzot (`CvData`): tételeket és mezőket, mindegyikhez megjelölve, a felhasználó melyik üzenetéből származik. A sorrendet, a dátumformát, a fordított időrendet, a nyelvvizsga-szintet és a telefonszámot a kód adja, és a kód is jeleníti meg. A tényvédelem mezőnként a megjelölt forrásüzenetek alapján ellenőriz; csak a hibás mező vagy tagmondat esik ki, a tétel többi része (cég, iskola, évek) marad, és egy már ellenőrzött tétel nem veszhet el, ha a modell egy körben kihagyja. A régi, Markdownos válasz is működik (a kód visszaolvassa). Javítva: a felsorolás nélküli tételcím (pl. „BSc – SZTE (2021–2024)”) eddig kieshetett, így élesben tanulmányok vesztek el. Új rendszerprompt.
+- **Elmondott tény nem veszhet el** (`9707c42`): ha a modell egy elmondott témához nem ad tételt, a felhasználó saját szavai pótolják; az összefésülés a telefonszámot és a készségeket duplikáció nélkül kezeli. Új éles mérési eredmény a `docs/cv_eval/` mappában.
+  Új fájlok: `hired/agents/cv_data.py`, `tests/test_cv_data.py`. Új végpont és környezeti változó nincs; a szerver és a böngésző a `cv_data`-t is küldi (a szerver továbbra sem tárol). Tesztek: 396 → 405.
+
+- **Önéletrajz-interjú: nincs hurok** (`0853061`): ha a felhasználó kétszer egymás után azt írja, „nincs” vagy „nincs több”, a kód az első hiányzó téma alapkérdését teszi fel. Éles mérésen a korábbi változat 9 beszélgetésből 5-nél nem zárt le, mert a modell hurokba ment; ezzel 9/9.
+- **Önéletrajz-interjú: ritkább rákérdezés, kivett állítás nem jön vissza** (`e21f6b5`): a kivett állításra legfeljebb háromkörönként kérdez rá a chat; a modell bemenetként megkapja a már kivett állításokat, így nem teszi vissza őket. Nincs javítókör: egy kör egy modellhívás. A `/api/cv/chat` válaszában új mező: `progress` (pl. „4/9”). A mérés az átiratot is elmenti; új éles mérési eredmények a `docs/cv_eval/` mappában (`677f2b2`).
+  Tesztek: 395 → 396.
+
+A GitHubon:
 
 - **Önéletrajz-interjú, okosabb kérdezés** (`113ccd7`, `13b236a`, `6647e0d`, `1432615`): a lefedett témákat a kód számolja, a felület „x/9 téma” haladást mutat; a „nincs több” csak az adott kérdést hagyja ki, nem zárja le az interjút; lezárás előtt a bot felsorolja a hiányzó témákat. Körönként egy kérdés, ellentmondásnál és fordított időszaknál („2021–2019”) visszakérdez. A „nem X, hanem Y” javítás csak az érintett részt cseréli. Egységes dátumforma, fordított időrend; nyelvvizsga → KER-szint rögzített táblázatból (alapfok B1, középfok B2, felsőfok C1).
 - **Tényvédelem tagmondatonként** (`2e1c463`): a megfogalmazás szabad, minden más tartalmas szó csak a felhasználótól jöhet; csak a hibás tagmondat kerül ki, és a chat rá is kérdez („Kivettem, hogy …”). A visszavont adat nem maradhat bent. Tényvédelmi korpusz: átcsúszás 10/20 → 0/20.
