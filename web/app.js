@@ -21,6 +21,7 @@ const KIND_LABEL = { kotelezo: "kötelező", elony: "előny" };
 const state = {
   selectedJob: null,
   result: null,
+  proofFixes: [],   // a nyelvi ellenőr beírt javításai (ami csak ettől változott, nem zöld)
   stream: null,
   started: {},      // ügynök → mikor indult (a futásidő kiírásához)
   runStarted: 0,
@@ -336,6 +337,7 @@ function resetRunView({ keepRecommendations }) {
   $("rounds").replaceChildren();
   $("match-table").querySelector("tbody").replaceChildren();
   state.result = null;
+  state.proofFixes = [];
   state.scores = [];
   state.started = {};
   state.runStarted = performance.now();
@@ -626,14 +628,21 @@ function showResult(event) {
 
   // Változások: az igazítottban kiemeljük, ami az eredetiben nem szerepelt szó szerint,
   // az eredetiben pedig azt, ami az igazítottból kimaradt.
+  // A nyelvi ellenőr javításait az eredetin is elvégezzük: ami csak ettől tér el (elírás, írásjel),
+  // az nem átírt sor. A levágott („…”) részlet nem pontos, azt kihagyjuk.
   const original = $("cv-text").value;
-  const originalLines = lineSet(original);
+  const fixes = state.proofFixes.filter((item) => item.where === "cv" && item.original && !item.original.endsWith("…"));
+  const proofed = (line) => fixes.reduce((text, item) => text.split(item.original).join(item.corrected), line);
+  const rawOriginalLines = lineSet(original);
+  const originalLines = new Set(original.split("\n").map((line) => normalizeLine(proofed(line))).filter(Boolean));
   const tailoredLines = lineSet(event.cv_markdown);
-  $("original-cv").innerHTML = renderMarkdown(original, (line) => (tailoredLines.has(normalizeLine(line)) ? "" : "dropped"));
+  $("original-cv").innerHTML = renderMarkdown(original, (line) => (tailoredLines.has(normalizeLine(proofed(line))) ? "" : "dropped"));
   $("tailored-cv").innerHTML = renderMarkdown(event.cv_markdown, (line) => (originalLines.has(normalizeLine(line)) ? "" : "added"));
   const added = [...tailoredLines].filter((line) => !originalLines.has(line)).length;
   const dropped = [...originalLines].filter((line) => !tailoredLines.has(line)).length;
-  $("diff-stats").textContent = `${added} új vagy átírt sor · ${dropped} kimaradt sor`;
+  const proofOnly = [...tailoredLines].filter((line) => originalLines.has(line) && !rawOriginalLines.has(line)).length;
+  $("diff-stats").textContent = `${added} új vagy átírt sor · ${dropped} kimaradt sor`
+    + (proofOnly ? ` · ${proofOnly} sorban csak nyelvi javítás (nincs kiemelve)` : "");
   const omitted = $("omitted");
   omitted.replaceChildren();
   const restoredItems = event.restored_items || [];
@@ -697,6 +706,7 @@ function showResult(event) {
 // Nyelvi ellenőr: a beírt javítások, a jelzett (nem javított) sorok és az elvetett javaslatok az
 // utolsó kör kártyáján.
 function showProofread(e) {
+  state.proofFixes = e.applied;
   const cards = document.querySelectorAll(".round");
   if (!cards.length) return;
   const block = stage(cards[cards.length - 1].id.replace("round-", ""), "proofreader");

@@ -2,11 +2,11 @@
 
 Mi változott és mikor, a legújabb felül. A „Folyamatban” rész a még nem commitolt munkát mutatja, a dátumos részek a git-előzményekből készülnek (zárójelben a commit).
 
-_Utolsó frissítés: 2026-12-05 17:00_
+_Utolsó frissítés: 2026-12-07_
 
 ## Folyamatban (még nincs commitolva)
 
-Nincs.
+- **A csak nyelvi javítás nincs kiemelve az összehasonlításban** – kész, commitra vár. Az „Eredeti és igazított önéletrajz” nézetben az a sor, amely csak a nyelvi ellenőr javításától (elírás, írásjel) tér el, már nem zöld és nem áthúzott; a számláló végén: „N sorban csak nyelvi javítás (nincs kiemelve)”. Fájl: `web/app.js`. Új végpont, környezeti változó és teszt nincs.
 
 ## 2026-12-05
 
