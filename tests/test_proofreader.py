@@ -186,6 +186,19 @@ def test_model_failure_still_runs_the_rules():
     assert report.skipped and report.applied
 
 
+def test_repeated_line_is_reported_once_and_in_full():
+    """Ha ugyanaz a sor kétszer szerepel, a javítás egyszer jelenik meg; és a teljes szöveggel, mert a
+    felület ezzel veti össze az eredetit (a levágott részlet nem találna)."""
+    line = "- Harmadéves hallgató vagyok . " + "Python backend-fejlesztéssel foglalkoztam, " * 3 + "és és adatbázisokkal"
+    cv = f"# Kiss Anna\n\n## Tapasztalat\n{line}\n\n## Bemutatkozás\n{line}\n"
+    new_cv, _, report = asyncio.run(proofreader.proofread(_Scripted([]), cv_markdown=cv, language="hu"))
+    assert "vagyok ." not in new_cv and "és és" not in new_cv
+    assert len(report.applied) == 1
+    fix = report.applied[0]
+    assert len(fix.original) > 140 and not fix.original.endswith("…")
+    assert line.replace(fix.original, fix.corrected) == new_cv.split("\n")[3]
+
+
 # --- a teljes folyamatban ------------------------------------------------------------
 
 

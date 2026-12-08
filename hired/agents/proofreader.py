@@ -251,8 +251,8 @@ def _fix_line(line: str, language: str, where: str, translate: bool = True) -> t
         kinds = [kind for kind, _ in found]
         fixes.append(Correction(
             where=where,
-            original=_clip(body[left:len(body) - tail + 15].strip()),
-            corrected=_clip(rebuilt[left:len(rebuilt) - tail + 15].strip()),
+            original=body[left:len(body) - tail + 15].strip(),
+            corrected=rebuilt[left:len(rebuilt) - tail + 15].strip(),
             kind=next((k for k in ("helyesiras", "forditas", "nyelvtan") if k in kinds), "kozpontozas"),
             reason=" ".join(reason for _, reason in found),
         ))
@@ -394,9 +394,7 @@ async def proofread(
             report.rejected.append(correction.model_copy(update={"reason": f"Nem írtam be: {problem}."}))
             continue
         texts[where] = _boundary_pattern(correction.original).sub(lambda _m: correction.corrected, texts[where])
-        report.applied.append(correction.model_copy(update={
-            "original": _clip(correction.original), "corrected": _clip(correction.corrected),
-        }))
+        report.applied.append(correction)
     for where in ("cv", "level"):
         if not texts[where].strip():
             continue
@@ -404,6 +402,8 @@ async def proofread(
         report.applied += fixes
         report.warnings += language_warnings(texts[where], languages[where], where)
     report.warnings = list(dict.fromkeys(report.warnings))
+    # Ugyanaz a javítás egyszer: ha a szöveg egy sora kétszer szerepel, a szabály kétszer találja meg.
+    report.applied = list({(c.where, c.original, c.corrected): c for c in reversed(report.applied)}.values())[::-1]
     texts["cv"] = drop_empty_headings(texts["cv"])
     return texts["cv"], texts["level"], report
 

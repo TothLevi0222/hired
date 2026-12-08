@@ -1481,9 +1481,11 @@ async def proofread_cv(llm: LLM, turn: CvChatTurn, timeout: float = PROOFREAD_TI
     if turn.cv_data:  # a javítás az adatba is: a következő kör onnan dolgozik
         data = CvData.model_validate(turn.cv_data)
         for item in report.applied:
-            if item.original and item.corrected and "…" not in item.original:
+            if item.original and item.corrected:
                 data = replace_in_data(data, item.original, item.corrected)
         turn.cv_data = data.model_dump()
-    shown = "; ".join(f"„{item.original}” → „{item.corrected}”" for item in report.applied[:4])
+    shown = "; ".join(
+        f"„{proofreader._clip(item.original)}” → „{proofreader._clip(item.corrected)}”" for item in report.applied[:4]
+    )
     more = f", és még {len(report.applied) - 4}" if len(report.applied) > 4 else ""
     return f"A nyelvi ellenőr {len(report.applied)} helyesírási vagy írásjelhibát javított: {shown}{more}."

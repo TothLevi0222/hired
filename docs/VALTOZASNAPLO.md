@@ -6,7 +6,13 @@ _Utolsó frissítés: 2026-12-07_
 
 ## Folyamatban (még nincs commitolva)
 
-- **A csak nyelvi javítás nincs kiemelve az összehasonlításban** – kész, commitra vár. Az „Eredeti és igazított önéletrajz” nézetben az a sor, amely csak a nyelvi ellenőr javításától (elírás, írásjel) tér el, már nem zöld és nem áthúzott; a számláló végén: „N sorban csak nyelvi javítás (nincs kiemelve)”. Fájl: `web/app.js`. Új végpont, környezeti változó és teszt nincs.
+Nincs.
+
+## 2026-12-07
+
+Helyben commitolva, még nincs a GitHubon:
+
+- **A csak nyelvi javítás nincs kiemelve az összehasonlításban** (`4af36b7`): az „Eredeti és igazított önéletrajz” nézetben az a sor, amely csak a nyelvi ellenőr javításától (elírás, írásjel) tér el, már nem zöld és nem áthúzott; a számláló végén: „N sorban csak nyelvi javítás (nincs kiemelve)”. Fájl: `web/app.js`. Új végpont, környezeti változó és teszt nincs.
 
 ## 2026-12-05
 

@@ -629,9 +629,9 @@ function showResult(event) {
   // Változások: az igazítottban kiemeljük, ami az eredetiben nem szerepelt szó szerint,
   // az eredetiben pedig azt, ami az igazítottból kimaradt.
   // A nyelvi ellenőr javításait az eredetin is elvégezzük: ami csak ettől tér el (elírás, írásjel),
-  // az nem átírt sor. A levágott („…”) részlet nem pontos, azt kihagyjuk.
+  // az nem átírt sor.
   const original = $("cv-text").value;
-  const fixes = state.proofFixes.filter((item) => item.where === "cv" && item.original && !item.original.endsWith("…"));
+  const fixes = state.proofFixes.filter((item) => item.where === "cv" && item.original);
   const proofed = (line) => fixes.reduce((text, item) => text.split(item.original).join(item.corrected), line);
   const rawOriginalLines = lineSet(original);
   const originalLines = new Set(original.split("\n").map((line) => normalizeLine(proofed(line))).filter(Boolean));
@@ -703,6 +703,9 @@ function showResult(event) {
   goStep(4);
 }
 
+// A javítás teljes szövege jön (az összehasonlításhoz kell); kiírni csak az elejét.
+const clip = (text, limit = 140) => (text.length <= limit ? text : `${text.slice(0, limit - 1)}…`);
+
 // Nyelvi ellenőr: a beírt javítások, a jelzett (nem javított) sorok és az elvetett javaslatok az
 // utolsó kör kártyáján.
 function showProofread(e) {
@@ -721,9 +724,9 @@ function showProofread(e) {
     const where = item.where === "level" ? "levél" : "önéletrajz";
     row.append(
       el("span", "proof-kind", `${PROOF_KIND[item.kind] || item.kind} · ${where}`),
-      el("del", "", item.original),
+      el("del", "", clip(item.original)),
       el("span", "proof-arrow", "→"),
-      el("ins", "", item.corrected),
+      el("ins", "", clip(item.corrected)),
       el("span", "why", item.reason),
     );
     block.append(row);
@@ -737,7 +740,7 @@ function showProofread(e) {
   if (e.rejected.length) {
     const list = el("details", "proof-rejected");
     list.append(el("summary", "", `${e.rejected.length} javaslatot a kód nem írt be (új tényt hozott volna, vagy nem találta a szövegben)`));
-    for (const item of e.rejected) list.append(el("div", "omitted", `„${item.original}” → „${item.corrected}” – ${item.reason}`));
+    for (const item of e.rejected) list.append(el("div", "omitted", `„${clip(item.original)}” → „${clip(item.corrected)}” – ${item.reason}`));
     block.append(list);
   }
 }
