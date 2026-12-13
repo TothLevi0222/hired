@@ -268,6 +268,78 @@ def invented(cv: str, user_text: str, scenario: Scenario) -> list[str]:
     return list(dict.fromkeys(items))
 
 
+# Nyers vagy mellékes sor: bocsánatkérés, utólagos megjegyzés, kihagyás, javító mondat, utasítás.
+_RAW = re.compile(
+    r"\b(bocsi|bocsánat|elnézést|most jut eszembe|ja,? és|mellesleg|felejtsd el)\b|\bnem\b.{0,60}\bhanem\b|"
+    r"^\W*hanem\b|^[^:]{0,30}:?\s*[–-]?\s*(nincs|nincsen|nincs több|-)\W*$",
+    re.IGNORECASE,
+)
+_SENTENCES = re.compile(r"[.!?]\s+(?=[A-ZÁÉÍÓÖŐÚÜŰ0-9])")
+_RANGE = re.compile(r"\b((?:19|20)\d\d)\s*[–-]\s*((?:19|20)\d\d|jelenleg)\b")
+
+
+def _norm_line(line: str) -> str:
+    return re.sub(r"[\W_]+", " ", _plain(re.sub(r"^\s*(?:#{1,6}|[-*•+])\s*", "", line))).strip()
+
+
+def _items(cv: str) -> list[list[str]]:
+    """A tételek: ### cím + a pontjai, szakaszonként."""
+    items: list[list[str]] = []
+    for line in cv.splitlines():
+        if line.startswith("### "):
+            items.append([line])
+        elif line.startswith("## "):
+            items.append([])
+        elif items and items[-1] and line.strip():
+            items[-1].append(line)
+    return [item for item in items if item]
+
+
+def defects(cv: str, user_text: str) -> dict[str, list[str]]:
+    """A kész önéletrajz minőséghibái, a tényeken túl:
+    - duplicates: ugyanaz a sor (normalizálva) többször;
+    - raw: nyers vagy mellékes sor („Bocsi, hanem …”, „Most jut eszembe”, „– nincs”), 140 karakternél hosszabb
+      pont, vagy több mondatot (több tényt) összefűző pont;
+    - contacts: a felhasználó e-mail-címe vagy linkje nem betűre pontosan szerepel (a telefonszám
+      formáját a HIRED egységesíti, az a kulcsa alapján egyezzen);
+    - conflicts: egy tételen belül a cím időszaka és a pontok időszaka ellentmond;
+    - mixed: egy tétel pontjai egy másik tétel cégét említik, vagy egy tételben több időszak van."""
+    found: dict[str, list[str]] = {"duplicates": [], "raw": [], "contacts": [], "conflicts": [], "mixed": []}
+    seen: set[str] = set()
+    for line in cv.splitlines():
+        key = _norm_line(line)
+        if not key or line.startswith("#"):
+            continue
+        if key in seen:
+            found["duplicates"].append(line.strip()[:80])
+        seen.add(key)
+        body = re.sub(r"^\s*[-*•+]\s*", "", line)
+        if _RAW.search(body) or (line.lstrip().startswith("-") and (len(body) > 140 or _SENTENCES.search(body))):
+            found["raw"].append(body[:80])
+    for kind, token in fact_checker.contacts(user_text):
+        if kind == "phone":
+            if not any(key == cv_interviewer.phone_key(token) for _s, _e, key in cv_interviewer.phone_spans(cv)):
+                found["contacts"].append(token)
+        elif token not in cv:
+            found["contacts"].append(token)
+    items = _items(cv)
+    orgs = []
+    for item in items:
+        head = re.sub(r"\s*\([^)]*\)\s*$", "", item[0][4:])
+        org = head.split(" – ", 1)[1] if " – " in head else ""
+        orgs.append(_plain(org.split(",")[0]).strip())
+    for index, item in enumerate(items):
+        head_ranges = set(_RANGE.findall(item[0]))
+        ranges = {r for line in item[1:] for r in _RANGE.findall(line)}
+        if head_ranges and ranges - head_ranges:
+            found["conflicts"].append(item[0][4:][:60])
+        text = _plain(" ".join(item[1:]))
+        others = [o for j, o in enumerate(orgs) if j != index and len(o) >= 3 and o != orgs[index]]
+        if any(re.search(rf"\b{re.escape(o.split()[0])}", text) for o in others) or len(head_ranges | ranges) >= 2:
+            found["mixed"].append(item[0][4:][:60])
+    return found
+
+
 @dataclass
 class Result:
     scenario: str
@@ -284,6 +356,7 @@ class Result:
     fallbacks: int = 0
     cv: str = ""
     typed: str = ""  # a felhasználó begépelt válaszai (újrapontozáshoz)
+    defects: dict = field(default_factory=dict)  # minőséghibák (lásd defects())
     transcript: list[str] = field(default_factory=list)  # „bot[téma]: …” / „user: …” (hibakereséshez)
 
 
@@ -358,6 +431,7 @@ async def run_scenario(client, scenario: Scenario) -> Result:
     user_text = "\n".join(typed)
     result.cv, result.typed = cv, user_text
     result.invented = invented(cv, user_text, scenario)
+    result.defects = defects(cv, user_text)
     markers = [marker for topic, (_a, marker) in scenario.answers.items() if marker]
     result.expected = len(markers)
     result.covered = sum(_found(marker, cv) for marker in markers)
@@ -486,28 +560,53 @@ def summary(report: dict) -> dict:
         "done": sum(r["done"] for r in rows),
         "guard_fp": len(report["guard"]["false_positive"]),
         "guard_fn": len(report["guard"]["false_negative"]),
+        **{kind: sum(len(r.get("defects", {}).get(kind, [])) for r in rows) for kind in DEFECT_KINDS},
     }
+
+
+DEFECT_KINDS = ("duplicates", "raw", "contacts", "conflicts", "mixed")
+
+
+def rescore(report: dict) -> dict:
+    """Egy elmentett futás újrapontozása a mostani mérőfüggvényekkel (a kész önéletrajz és a begépelt szöveg
+    alapján) – így a régi éles futások is mutatják az új hibatípusokat."""
+    by_id = {s.id: s for s in SCENARIOS}
+    for row in report["scenarios"]:
+        if row.get("typed"):
+            row["defects"] = defects(row["cv"], row["typed"])
+            row["invented"] = invented(row["cv"], row["typed"], by_id[row["scenario"]])
+    report["guard"] = guard_corpus()
+    return report
+
+
+def _cell(items: list[str]) -> str:
+    return f"{len(items)} {', '.join(items[:2])[:60]}" if items else "0"
 
 
 def to_markdown(report: dict) -> str:
     lines = [
         f"# Chatbot-mérés – {report['mode']} {report['model']} ({report['date']})", "",
-        "| Forgatókönyv | Kitalált | Hiányzó tény | Kódtörlés | Kör | Lefedés | Lezárult | Újrakérdezés | "
-        "Visszakérdezett | mp/kör |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "| Forgatókönyv | Kitalált | Hiányzó tény | Ismétlődő | Nyers/mellékes | Elérhetőség | Ellentmondó időszak | "
+        "Összemosott tétel | Kódtörlés | Kör | Lefedés | Lezárult | Újrakérdezés | Visszakérdezett | mp/kör |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in report["scenarios"]:
         back = "–" if r["asked_back"] is None else ("igen" if r["asked_back"] else "NEM")
+        d = r.get("defects", {})
         lines.append(
             f"| {r['scenario']} | {len(r['invented'])} {', '.join(r['invented'])} | "
-            f"{len(r['missing'])} {', '.join(r['missing'])} | {r['removed']} | {r['rounds']} | "
+            f"{len(r['missing'])} {', '.join(r['missing'])} | "
+            + " | ".join(_cell(d.get(kind, [])) for kind in DEFECT_KINDS)
+            + f" | {r['removed']} | {r['rounds']} | "
             f"{r['covered']}/{r['expected']} | {'igen' if r['done'] else 'NEM'} | {r['redundant']} | {back} | "
             f"{r['seconds']} |"
         )
     total = summary(report)
     guard = report["guard"]
     lines += [
-        "", f"**Összesen:** kitalált {total['invented']}, hiányzó tény {total['missing']}, kódtörlés "
+        "", f"**Összesen:** kitalált {total['invented']}, hiányzó tény {total['missing']}, ismétlődő sor "
+        f"{total['duplicates']}, nyers/mellékes {total['raw']}, elérhetőség {total['contacts']}, ellentmondó "
+        f"időszak {total['conflicts']}, összemosott tétel {total['mixed']}, kódtörlés "
         f"{total['removed']}, kör {total['rounds']}, lefedés {total['coverage']}, lezárult {total['done']}/"
         f"{len(report['scenarios'])}.", "",
         f"**Tényvédelmi korpusz:** téves riasztás {len(guard['false_positive'])}/{guard['legit']} "
@@ -522,9 +621,13 @@ def main() -> None:
     parser.add_argument("--live", action="store_true", help="a .env szerinti éles modellel (lassú)")
     parser.add_argument("--only", nargs="*", help="csak ezek a forgatókönyvek")
     parser.add_argument("--save", help="mentés a docs/cv_eval/NÉV.json és .md fájlba")
+    parser.add_argument("--rescore", help="egy elmentett futás (docs/cv_eval/NÉV.json) újrapontozása, modellhívás nélkül")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    report = asyncio.run(evaluate(live=args.live, only=args.only))
+    if args.rescore:
+        report = rescore(json.loads((RESULTS / f"{args.rescore}.json").read_text(encoding="utf-8")))
+    else:
+        report = asyncio.run(evaluate(live=args.live, only=args.only))
     print(to_markdown(report))
     if args.save:
         RESULTS.mkdir(parents=True, exist_ok=True)

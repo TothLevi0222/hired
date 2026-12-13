@@ -40,6 +40,8 @@ def test_no_scenario_gets_worse_than_the_baseline(report):
         assert row["done"] or not before["done"], name
         assert row["redundant"] <= before["redundant"], name
         assert row["rounds"] <= before["rounds"] + 2, name  # egy-két visszakérdezés belefér
+        for kind in cv_eval.DEFECT_KINDS:  # minőséghibák (ismétlődés, nyers sor, elérhetőség…)
+            assert len(row["defects"][kind]) <= len(before.get("defects", {}).get(kind, [])), (name, kind, row["defects"][kind])
 
 
 def test_guard_corpus_does_not_get_worse(report):
@@ -47,6 +49,32 @@ def test_guard_corpus_does_not_get_worse(report):
     now = report["guard"]
     assert len(now["false_positive"]) <= len(before["false_positive"]), now["false_positive"]
     assert len(now["false_negative"]) <= len(before["false_negative"]), now["false_negative"]
+
+
+def test_defects_found_in_the_last_live_run():
+    """A complete-live-2 (2026-12-05) kész önéletrajzainak hibái, amiket a régi mérés nem látott."""
+    typed = ("Balogh Nóra\nnora.balogh@example.com, 06 70 777 8899, Eger\n"
+             "2019-2021 raktáros voltam a Lidlnél.\nBocsi, a cég neve nem Aranyhíd Hotel, hanem Ezüsthíd Hotel.")
+    cv = (
+        "# Balogh Nóra\nNora.balogh@example.com · +36 70 777 8899 · Eger\n\n## Munkatapasztalat\n"
+        "### Raktáros – Lidl (2020–2021)\n- 2019–2021 raktáros voltam a Lidlnél, árut vettem át.\n"
+        "### Fejlesztő – DataSoft Zrt (2012–2018)\n- Banki rendszerek fejlesztése\n"
+        "- Az Optitechnél a fizetési rendszer átállását vezettem.\n"
+        "### Vezető fejlesztő – Optitech Kft (2018–jelenleg)\n"
+        "- 2018 óta vezető fejlesztő vagyok. 2012–2018 fejlesztő voltam a DataSoft Zrt-nél.\n"
+        "- 2018 óta vezető fejlesztő vagyok. 2012–2018 fejlesztő voltam a DataSoft Zrt-nél.\n\n"
+        "## Projektek\n- nincs\n\n## Készségek\n- Bocsi, hanem Ezüsthíd Hotel.\n- Most jut eszembe, a Lidlnél 2020-ban kezdtem.\n"
+    )
+    found = cv_eval.defects(cv, typed)
+    assert len(found["duplicates"]) == 1  # a második Optitech-sor
+    assert {"nincs", "Bocsi, hanem Ezüsthíd Hotel.", "Most jut eszembe, a Lidlnél 2020-ban kezdtem."} <= set(found["raw"])
+    assert any(raw.startswith("2018 óta") for raw in found["raw"])  # több tényt összefűző pont
+    assert found["contacts"] == ["nora.balogh@example.com"]  # betűre pontosan kell egyeznie
+    # a Lidl-cím 2020-at mond, a pont 2019-et; az Optitech-pontban a DataSoft időszaka áll
+    assert found["conflicts"] == ["Raktáros – Lidl (2020–2021)", "Vezető fejlesztő – Optitech Kft (2018–jelenleg)"]
+    assert {"Fejlesztő – DataSoft Zrt (2012–2018)", "Vezető fejlesztő – Optitech Kft (2018–jelenleg)"} <= set(found["mixed"])
+    clean = "# Balogh Nóra\nnora.balogh@example.com · +36 70 777 8899\n\n## Munkatapasztalat\n### Raktáros – Lidl (2019–2021)\n- Áruátvétel\n"
+    assert cv_eval.defects(clean, typed) == {k: [] for k in cv_eval.DEFECT_KINDS}
 
 
 def test_independent_invented_check_catches_typical_additions():
