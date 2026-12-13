@@ -490,14 +490,32 @@ def new_facts(word: str, said: _Said) -> bool:
 
 
 def _new_claims(body: str, said: _Said) -> list[str]:
-    """A folyó szöveg azon tagmondatai, amelyekben új tény van (lásd new_facts)."""
+    """A folyó szöveg azon tagmondatai, amelyekben új tény van (lásd new_facts). A megfogalmazás egy új
+    köznevet hozhat („Áruk kipakolása a polcokra” ← „árut pakoltam”), ha a tagmondat legalább két másik
+    tartalmas szava a felhasználótól jön; új szám, minősítés vagy két új szó már új tény."""
     flagged = []
     for sentence in _SENTENCE_BREAK.split(body):
         for clause in _CLAUSE_BREAK.split(sentence):
             clause = clause.strip(" .;")
-            if any(new_facts(word, said) for word in _WORD.findall(clause)):
+            # az „és” csak a mérlegeléshez bont; kivenni a teljes tagmondatot kell (ne maradjon „Excel és”)
+            if any(_new_in_part(part, said) for part in re.split(r"\s+és\s+", clause)):
                 flagged.append(clause)
     return flagged
+
+
+def _new_in_part(part: str, said: _Said) -> bool:
+    words = _WORD.findall(part)
+    new = [w for w in words if new_facts(w, said) and not _grounded_tail(w, said)]
+    strong = any(numeral(w) is not None or _plain(w).startswith(CLAIM_ROOTS) for w in new)
+    content = [w for w in words if len(_plain(w)) >= 4 and w.lower() not in _CONNECTORS
+               and not _plain(w).startswith(WORDING_ROOTS)]
+    return strong or len(new) >= 2 or (bool(new) and len(content) - 1 < 2)
+
+
+def _grounded_tail(word: str, said: _Said) -> bool:
+    """Összetett szó, amelynek utótagja elhangzott („Belépőjegyek” ← „jegyeket”)."""
+    plain = _plain(word)
+    return any(said.grounded(plain[i:]) for i in range(3, len(plain) - 4))
 
 
 def _entities(text: str) -> set[str]:

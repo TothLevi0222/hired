@@ -1,4 +1,4 @@
-# Chatbot-mérés – mock  (2026-12-13 23:05)
+# Chatbot-mérés – mock  (2026-12-13 23:12)
 
 | Forgatókönyv | Kitalált | Hiányzó tény | Ismétlődő | Nyers/mellékes | Elérhetőség | Ellentmondó időszak | Összemosott tétel | Kódtörlés | Kör | Lefedés | Lezárult | Újrakérdezés | Visszakérdezett | mp/kör |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -14,4 +14,4 @@
 
 **Összesen:** kitalált 0, hiányzó tény 4, ismétlődő sor 0, nyers/mellékes 0, elérhetőség 0, ellentmondó időszak 0, összemosott tétel 0, kódtörlés 0, kör 84, lefedés 64/64, lezárult 9/9.
 
-**Tényvédelmi korpusz:** téves riasztás 4/10 (pénztáros feladatok, áru, önkéntes, csapatprojekt), átcsúszás 0/20 (–).
+**Tényvédelmi korpusz:** téves riasztás 1/10 (pénztáros feladatok), átcsúszás 0/20 (–).

@@ -1,13 +1,10 @@
 {
  "mode": "mock",
  "model": "",
- "date": "2026-12-13 23:05",
+ "date": "2026-12-13 23:12",
  "guard": {
   "false_positive": [
-   "pénztáros feladatok",
-   "áru",
-   "önkéntes",
-   "csapatprojekt"
+   "pénztáros feladatok"
   ],
   "false_negative": [],
   "legit": 10,
