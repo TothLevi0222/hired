@@ -309,6 +309,37 @@ def ongoing(data: CvData, user_messages: list[str]) -> CvData:
     return out
 
 
+_RANGE = re.compile(r"\s*\b(?:19|20)\d\d\s*[–-]\s*(?:(?:19|20)\d\d|jelenleg)\b\s*")
+
+
+def _sort_bullets(items: list[CvItem]) -> list[CvItem]:
+    """Egy pont egy tételé: a másik tétel cégét említő pont oda kerül (élesben az Optitech mondatai a
+    DataSoft alatt álltak), és a pontban a címétől eltérő időszak nem maradhat (élesben a cím 2020–2021,
+    a pont 2019–2021 volt) – az időszakot a cím mondja."""
+    def key(item: CvItem) -> str:
+        return ci._plain(item.org.split(" ")[0])[:5] if item.org.strip() else ""
+
+    keys = [key(item) for item in items]
+    moved: list[list[str]] = [[] for _ in items]
+    for index, item in enumerate(items):
+        kept = []
+        for bullet in item.bullets:
+            plain = ci._plain(bullet)
+            owner = next((j for j, k in enumerate(keys) if len(k) >= 3 and j != index and k in plain
+                          and not (keys[index] and keys[index] in plain)), None)
+            if period(item) and any(m.group().strip().replace("-", "–") != period(item) for m in _RANGE.finditer(bullet)):
+                bullet = _RANGE.sub(" ", bullet).strip(" ,;")
+                bullet = bullet[:1].upper() + bullet[1:]
+            if owner is None:
+                kept.append(bullet)
+            elif bullet not in items[owner].bullets:
+                moved[owner].append(bullet)
+        item.bullets = [b for b in kept if b]
+    for item, extra in zip(items, moved):
+        item.bullets += extra
+    return items
+
+
 def tidy(data: CvData) -> CvData:
     """Rendrakás minden úton (modell, szabályalapú kérdező, tartalék): a mellékes, javító és „nincs”-féle sor
     kiesik, a többmondatos egysoros tétel mondatonként külön tétel lesz (egy pont egy tény)."""
@@ -325,7 +356,7 @@ def tidy(data: CvData) -> CvData:
                 sentence = sentence.strip().rstrip(".")
                 if sentence and not _not_content(sentence):
                     items.append(CvItem(title=sentence, src=item.src))
-        setattr(out, name, items)
+        setattr(out, name, _sort_bullets(items))
     for item in out.skills:
         item.bullets = [b for b in item.bullets if not _not_content(b)]
     out.skills = [item for item in out.skills if item.bullets]

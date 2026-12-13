@@ -326,3 +326,17 @@ def test_since_becomes_until_now():
             "2012-2018 fejlesztő voltam a DataSoft Zrt-nél."]
     out, problems = cv_data.verify(out, told)  # a tényvédelem a „jelenleg”-et nem veszi ki
     assert out.experience[0].end == "jelenleg" and not problems
+
+
+def test_bullets_belong_to_their_own_job_and_period():
+    # complete-live-2: az Optitech mondata a DataSoft alatt, a Lidl-pontban más időszak, mint a címben
+    data = CvData(experience=[
+        CvItem(title="Fejlesztő", org="DataSoft Zrt", start="2012", end="2018",
+               bullets=["Banki rendszerek fejlesztése", "Az Optitechnél a fizetési rendszer átállását vezettem"]),
+        CvItem(title="Vezető fejlesztő", org="Optitech Kft", start="2018", end="jelenleg", bullets=["6 fős csapat vezetése"]),
+        CvItem(title="Raktáros", org="Lidl", start="2020", end="2021", bullets=["2019–2021 raktáros voltam a Lidlnél"]),
+    ])
+    out = cv_data.tidy(data)
+    assert out.experience[0].bullets == ["Banki rendszerek fejlesztése"]
+    assert out.experience[1].bullets == ["6 fős csapat vezetése", "Az Optitechnél a fizetési rendszer átállását vezettem"]
+    assert out.experience[2].bullets == ["Raktáros voltam a Lidlnél"]
