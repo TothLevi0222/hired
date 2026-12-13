@@ -315,3 +315,14 @@ def test_tidy_drops_asides_skips_and_splits_sentences():
     out = cv_data.tidy(data)
     assert out.projects == [] and out.skills[0].bullets == ["Excel"]
     assert [i.title for i in out.other] == ["Önkéntes voltam a Vöröskeresztnél"]
+
+
+def test_since_becomes_until_now():
+    data = CvData(experience=[CvItem(title="Vezető fejlesztő", org="Optitech Kft", start="2018"),
+                              CvItem(title="Fejlesztő", org="DataSoft Zrt", start="2012")])
+    out = cv_data.ongoing(data, ["2018 óta vezető fejlesztő vagyok az Optitech Kft-nél, 6 fős csapatot vezetek."])
+    assert [i.end for i in out.experience] == ["jelenleg", ""]  # a DataSoftról nem mondta, hogy „óta”
+    told = ["2018 óta vezető fejlesztő vagyok az Optitech Kft-nél, 6 fős csapatot vezetek.",
+            "2012-2018 fejlesztő voltam a DataSoft Zrt-nél."]
+    out, problems = cv_data.verify(out, told)  # a tényvédelem a „jelenleg”-et nem veszi ki
+    assert out.experience[0].end == "jelenleg" and not problems

@@ -609,3 +609,12 @@ def test_contradiction_needs_the_whole_place_name():
     assert cv_interviewer.contradiction_question(messages) == ""
     messages += _conv(("bot", "Projekt?", "projektek"), ("user", "A Szegedi Tudományegyetemen 2019-ben kezdtem.", ""))
     assert cv_interviewer.contradiction_question(messages).startswith(cv_interviewer.CONTRADICTION_START)
+
+
+def test_contacts_stay_letter_exact_after_proofreading():
+    # élesben a nyelvi ellenőr a sor elején nagybetűsítette az e-mailt: „Nora.balogh@example.com”
+    turn = CvChatTurn(reply="Kész.", topic="kesz", cv_markdown="# Balogh Nóra\nNora.balogh@example.com · +36 70 777 8899",
+                      cv_data={"contacts": ["Nora.balogh@example.com", "+36 70 777 8899"]})
+    cv_interviewer.exact_contacts(turn, ["nora.balogh@example.com, 06 70 777 8899, Eger"])
+    assert "nora.balogh@example.com · +36 70 777 8899" in turn.cv_markdown
+    assert turn.cv_data["contacts"] == ["nora.balogh@example.com", "+36 70 777 8899"]

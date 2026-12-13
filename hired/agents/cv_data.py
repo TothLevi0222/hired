@@ -239,7 +239,9 @@ def verify(data: CvData, user_messages: list[str]) -> tuple[CvData, list[tuple[s
             item.org = field(f"{section}### {item.org}", item.src, "### ", item.org)
             item.place = field(f"{section}### {item.place}", item.src, "### ", item.place)
             item.start = field(f"{section}### {item.start}", item.src, "### ", item.start)
-            item.end = field(f"{section}### {item.end}", item.src, "### ", item.end)
+            if not (item.end.strip().lower() == "jelenleg" and ongoing(
+                    CvData(experience=[item.model_copy(update={"end": ""})]), user_messages).experience[0].end):
+                item.end = field(f"{section}### {item.end}", item.src, "### ", item.end)  # „óta” = jelenleg
             # a tétel saját nevei: a cég szavai és a címben lévő technológia/rövidítés
             names = frozenset(
                 ci._plain(w) for w in ci._WORD.findall(item.org) if w[:1].isupper()
@@ -291,6 +293,20 @@ _NOT_CONTENT = re.compile(r"^[^:]{0,30}:?\s*[–-]?\s*(nincs|nincsen|nincs több
 
 def _not_content(text: str) -> bool:
     return bool(_NOT_CONTENT.search(text) or ci.ASIDE.match(text) or ci.correction(text))
+
+
+def ongoing(data: CvData, user_messages: list[str]) -> CvData:
+    """„2018 óta vezető fejlesztő vagyok az Optitechnél” → 2018–jelenleg (élesben „(2018)” lett belőle).
+    Csak ha ugyanabban az üzenetben a tétel neve is szerepel – a „jelenleg” a felhasználó „óta”-ja."""
+    out = data.model_copy(deep=True)
+    for item in [*out.education, *out.experience, *out.projects, *out.other]:
+        name = ci._plain((item.org or item.title).split(" ")[0])[:5]
+        if not re.fullmatch(r"(?:19|20)\d\d", item.start.strip()) or item.end.strip() or len(name) < 3:
+            continue
+        since = re.compile(rf"\b{item.start.strip()}\s*(?:óta|[-‑]?t[óő]l kezdve)\b", re.I)
+        if any(since.search(text) and name in ci._plain(text) for text in user_messages):
+            item.end = "jelenleg"
+    return out
 
 
 def tidy(data: CvData) -> CvData:

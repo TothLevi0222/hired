@@ -1350,7 +1350,7 @@ async def chat_turn(
         notes.append(f"Javítottam: „{pair[0]}” → „{pair[1]}”.")
     else:
         data = cvd.merge(previous, model_cv)
-    data, problems = cvd.verify(cvd.tidy(data), user_messages)
+    data, problems = cvd.verify(cvd.ongoing(cvd.tidy(data), user_messages), user_messages)
     if not (pair and notes):
         # Padló: amit a felhasználó elmondott, de a modell kihagyott (élesben a kis modell gyakran üresen
         # hagyta a mezőket), az mondatonként, a saját szavaival kerül be – így elmondott tény nem veszhet el.
@@ -1384,7 +1384,19 @@ async def chat_turn(
         turn.reply = f"{ask_back(problems)}\n\n{turn.reply}"
     if turn.cv_markdown and (turn.done or turn.topic == DONE):
         notes.append(await proofread_cv(llm, turn, timeout=min(PROOFREAD_TIMEOUT, max(5.0, deadline - loop.time()))))
+    exact_contacts(turn, user_messages)
     return turn, " ".join(note for note in notes if note)
+
+
+def exact_contacts(turn: CvChatTurn, user_messages: list[str]) -> None:
+    """Az e-mail és a link betűre pontosan úgy áll, ahogy a felhasználó írta (élesben a nyelvi ellenőr a sor
+    elején nagybetűsítette: „Nora.balogh@…”). A telefonszám formázott alakja marad."""
+    typed = [v for k, v in contact_tokens(user_messages).items() if not k.startswith("[TEL-")]
+    for value in typed:
+        pattern = re.compile(rf"(?<![\w.@/-]){re.escape(value)}(?![\w@/-])", re.I)
+        turn.cv_markdown = pattern.sub(lambda _m: value, turn.cv_markdown)
+        if turn.cv_data:
+            turn.cv_data["contacts"] = [pattern.sub(lambda _m: value, c) for c in turn.cv_data.get("contacts", [])]
 
 
 _DATE_RANGE = re.compile(r"\b((?:19|20)\d\d)\s*[–-]\s*((?:19|20)\d\d)\b")
