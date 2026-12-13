@@ -93,15 +93,26 @@ def render(data: CvData) -> str:
         order.remove("experience")
         order.insert(order.index("education"), "experience")
     titles = dict(SECTIONS)
+    seen: set[str] = set()  # ugyanaz a sor (normalizálva) csak egyszer szerepel
     for field in order:
         if field == "summary":
             body = [data.summary.strip()] if data.summary.strip() else []
         else:
             items = list(getattr(data, field))
-            if field in ("education", "experience") and all(_year(i) >= 0 for i in items):
-                items.sort(key=lambda i: -_year(i))
+            structured = [i for i in items if i.bullets or i.org or i.start or i.end]
+            if field in ("education", "experience") and all(_year(i) >= 0 for i in structured):
+                structured.sort(key=lambda i: -_year(i))
+            if field not in ("skills", "languages"):
+                # az egysoros tétel a szakasz elején áll, hogy ne látszódjon egy másik tétel pontjának
+                items = [i for i in items if i not in structured] + structured
             render_one = {"skills": _render_skill, "languages": _render_language}.get(field, _render_item)
-            body = [line for item in items for line in render_one(item)]
+            body = []
+            for line in (line for item in items for line in render_one(item)):
+                key = re.sub(r"[\W_]+", " ", ci._plain(re.sub(r"^(?:#{1,6}|[-*•+])\s*", "", line))).strip()
+                if key and key in seen:
+                    continue
+                seen.add(key)
+                body.append(line)
         if body:
             lines += ["", f"## {titles[field]}"] + body
     return ci._finish("\n".join(lines)) if lines else ""
@@ -273,23 +284,80 @@ def verify(data: CvData, user_messages: list[str]) -> tuple[CvData, list[tuple[s
     return out, found
 
 
-def _key_tokens(text: str) -> list[str]:
-    """Egy válasz kulcsadatai: nevek (nagybetűs szavak) és évszámok."""
-    names = [w for w in ci._WORD.findall(text) if w[:1].isupper() and len(w) >= 3]
-    return names + re.findall(r"\b(?:19|20)\d\d\b", text)
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-ZÁÉÍÓÖŐÚÜŰ0-9])")
+# Nem tartalom: kihagyás („– nincs”), javító mondat („nem X, hanem Y”), mellékes megjegyzés („Bocsi, …”).
+_NOT_CONTENT = re.compile(r"^[^:]{0,30}:?\s*[–-]?\s*(nincs|nincsen|nincs több|-+)\W*$|\bnem\b.{0,60}\bhanem\b|^\W*hanem\b", re.I)
+
+
+def _not_content(text: str) -> bool:
+    return bool(_NOT_CONTENT.search(text) or ci.ASIDE.match(text) or ci.correction(text))
+
+
+def tidy(data: CvData) -> CvData:
+    """Rendrakás minden úton (modell, szabályalapú kérdező, tartalék): a mellékes, javító és „nincs”-féle sor
+    kiesik, a többmondatos egysoros tétel mondatonként külön tétel lesz (egy pont egy tény)."""
+    out = data.model_copy(deep=True)
+    for name in ("education", "experience", "projects", "other"):
+        items: list[CvItem] = []
+        for item in getattr(out, name):
+            item.bullets = [b for b in item.bullets if not _not_content(b)]
+            if item.bullets or item.org or item.start or item.end:
+                if not _not_content(item.title) or item.org:
+                    items.append(item)
+                continue
+            for sentence in _SENTENCE_SPLIT.split(item.title):
+                sentence = sentence.strip().rstrip(".")
+                if sentence and not _not_content(sentence):
+                    items.append(CvItem(title=sentence, src=item.src))
+        setattr(out, name, items)
+    for item in out.skills:
+        item.bullets = [b for b in item.bullets if not _not_content(b)]
+    out.skills = [item for item in out.skills if item.bullets]
+    out.languages = [item for item in out.languages if not _not_content(f"{item.title} {item.level}")]
+    if _not_content(out.summary):
+        out.summary = ""
+    return out
+
+
+def _missing(text: str, have: "ci._Said") -> bool:
+    """Hiányzik-e az önéletrajzból egy elmondott mondat: a neve (nagybetűs szó a mondat belsejében,
+    rövidítés, technológia) nincs benne, vagy a tartalmas szavainak több mint a fele hiányzik. Az évszám
+    nem kulcs: a szóegyeztetés nem látja, és élesben emiatt minden körben újra bekerült a mondat."""
+    words = ci._WORD.findall(text)
+    names = [w for w in words[1:] if w[:1].isupper() and len(w) >= 3]
+    names += [t for t in re.findall(r"[\w+#.]+", text) if fact_checker._is_distinctive_token(t.strip("."), first=False)]
+    if any(not have.has(name.strip(".")) for name in names):
+        return True
+    content = [w for w in words if len(ci._plain(w)) >= 4 and w.lower() not in ci._CONNECTORS
+               and not ci._plain(w).startswith(ci.WORDING_ROOTS)]
+    return bool(content) and 2 * sum(not have.grounded(w) for w in content) > len(content)
 
 
 def fill_missing_facts(data: CvData, floor: CvData) -> CvData:
-    """Ha a felhasználó egy válaszának neve vagy évszáma (iskola, cég, év) nincs az önéletrajzban, a válasz
-    a saját szavaival bekerül a szakaszába. (Éles mérésen a modell a szakot megírta, az iskolát nem; a
-    hasonló nevű tétel miatt a sima összefésülés ezt nem vette észre.)"""
+    """Padló: amit a felhasználó elmondott, de a modell kihagyott, mondatonként, a saját szavaival kerül be
+    (minden mondat külön tétel – így két munkahely nem kerül egy pontba). Csak a hiányzó mondat kerül be,
+    egyszer: ami már szerepel, nem ismétlődik."""
     out = data.model_copy(deep=True)
+    if not out.name.strip():
+        out.name, out.name_src = floor.name, floor.name_src
+    if not out.summary.strip():
+        out.summary, out.summary_src = floor.summary, floor.summary_src
     have = ci._Said(render(out))
     for name in ("education", "experience", "projects", "other"):
         for item in getattr(floor, name):
-            text = " ".join([item.title, item.org, *item.bullets])
-            if any(not have.has(token) for token in _key_tokens(text)):
-                getattr(out, name).append(item)
+            for sentence in _SENTENCE_SPLIT.split(item_heading(item) or " ".join(item.bullets)):
+                sentence = sentence.strip().rstrip(".")
+                if sentence and _missing(sentence, have):
+                    getattr(out, name).append(CvItem(title=sentence, src=item.src))
+                    have = ci._Said(render(out))
+    for item in floor.skills:
+        lost = [skill for skill in item.bullets if _missing(skill, have)]
+        if lost:
+            out.skills.append(CvItem(bullets=lost, src=item.src))
+            have = ci._Said(render(out))
+    for item in floor.languages:
+        if _missing(" ".join([item.title, item.level]), have):
+            out.languages.append(item)
     return out
 
 

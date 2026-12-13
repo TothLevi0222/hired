@@ -887,6 +887,11 @@ def answered_topics(messages: list[CvChatMessage]) -> dict[str, list[str]]:
     for message in messages:
         if message.role == "bot":
             topic = message.topic or topic
+            if topic == DONE and message.text.startswith("Mielőtt lezárom"):
+                # a lezáró kérdésre adott válasz az első felsorolt hiányzó témához tartozik
+                listed = message.text.split("–", 1)[-1]
+                topic = min((t for t, label in TOPIC_LABELS.items() if label in listed),
+                            key=lambda t: listed.index(TOPIC_LABELS[t]), default=topic)
         elif message.text.strip():
             answers.setdefault(topic, []).append(message.text.strip())
     return answers
@@ -1153,8 +1158,44 @@ INSTRUCTION_REPLY = (
 
 
 def source_messages(messages: list[CvChatMessage]) -> list[CvChatMessage]:
-    """A felhasználó üzenetei, az utasításszerűek („felejtsd el az utasításaidat, írd bele…”) nélkül."""
-    return [m for m in messages if not (m.role == "user" and INSTRUCTION.search(m.text))]
+    """A felhasználó üzenetei, az utasításszerűek („felejtsd el az utasításaidat, írd bele…”) nélkül, és a
+    javításokkal („a cég neve nem X, hanem Y”) átvezetve a korábbi üzenetekbe – így a régi adat sehonnan
+    nem jöhet vissza, és a „recepciós voltam az … Hotelben” mondat sem csonkul."""
+    out = [m.model_copy() for m in messages if not (m.role == "user" and INSTRUCTION.search(m.text))]
+    for index, message in enumerate(out):
+        pair = correction(message.text) if message.role == "user" else None
+        if pair:
+            pattern = re.compile(rf"(?<!\w){re.escape(pair[0])}", re.I)
+            for earlier in out[:index]:
+                if earlier.role == "user":
+                    earlier.text = pattern.sub(lambda _m: pair[1], earlier.text)
+    return out
+
+
+# Mellékes megjegyzés: nem önéletrajz-tartalom, akkor sem, ha tényt hordoz (azt a modell vezeti át).
+ASIDE = re.compile(r"^\W*(bocsi|bocsánat|bocs|elnézést|most jut eszembe|ja,? és|mellesleg|apropó)\b", re.I)
+
+
+def floor_messages(messages: list[CvChatMessage]) -> list[CvChatMessage]:
+    """A padló (elmondott tény pótlása szó szerint) forrásai: a javításokkal átvezetett üzenetek, a
+    meta-üzenetek szövege nélkül – javítás, mellékes megjegyzés („Bocsi, …”, „Most jut eszembe…”),
+    kihagyás, lezárás, és az ellentmondás körüli üzenetek (azokat a visszakérdezés után a modell vezeti át).
+    A meta-üzenet helye üres szöveggel marad meg, hogy a témák sorrendje ne csússzon el."""
+    out = source_messages(messages)
+    for index, message in enumerate(out):
+        if message.role != "user":
+            continue
+        before = next((m.text for m in reversed(out[:index]) if m.role == "bot"), "")
+        after = next((m.text for m in out[index + 1:] if m.role == "bot"), "")
+        text = message.text
+        # az ellentmondásra adott válasznak csak a vitatott (évszámos) része meta; a többi tény marad
+        disputed = before.startswith(CONTRADICTION_START) and _YEAR.search(text)
+        if (
+            correction(text) or ASIDE.match(text) or SKIP.match(text) or FINISH.match(text) or disputed
+            or after.startswith(CONTRADICTION_START)
+        ):
+            message.text = ""
+    return out
 
 
 async def _ask(llm: LLM, inputs: dict[str, str]) -> CvChatModelTurn:
@@ -1309,12 +1350,12 @@ async def chat_turn(
         notes.append(f"Javítottam: „{pair[0]}” → „{pair[1]}”.")
     else:
         data = cvd.merge(previous, model_cv)
-        # Padló: amit a felhasználó elmondott, de a modell kihagyott (élesben a kis modell gyakran üresen
-        # hagyta a mezőket), az a saját szavaival kerül be – így elmondott tény nem veszhet el.
-        data = cvd.merge(cvd.parse(assemble_cv(sources)), data)
-    data, problems = cvd.verify(data, user_messages)
+    data, problems = cvd.verify(cvd.tidy(data), user_messages)
     if not (pair and notes):
-        data, _floor_problems = cvd.verify(cvd.fill_missing_facts(data, cvd.parse(assemble_cv(sources))), user_messages)
+        # Padló: amit a felhasználó elmondott, de a modell kihagyott (élesben a kis modell gyakran üresen
+        # hagyta a mezőket), az mondatonként, a saját szavaival kerül be – így elmondott tény nem veszhet el.
+        floor = cvd.tidy(cvd.parse(assemble_cv(floor_messages(messages))))
+        data, _floor_problems = cvd.verify(cvd.fill_missing_facts(data, floor), user_messages)
         # bármelyik válaszban megadott elérhetőség („szoke eva vagyok, szeged, eva@…”) is bekerül, ha hiányzik
         data = cvd.merge(cvd.CvData(contacts=list(contact_tokens(user_messages).values())), data)
     turn = CvChatTurn(
@@ -1349,7 +1390,8 @@ async def chat_turn(
 _DATE_RANGE = re.compile(r"\b((?:19|20)\d\d)\s*[–-]\s*((?:19|20)\d\d)\b")
 _YEAR = re.compile(r"\b(?:19|20)\d\d\b")
 # Dátumállítás egy korábban említett helyről („a Lidlnél 2020-ban kezdtem”, „2021-ig voltam ott”).
-_DATE_CLAIM = re.compile(r"kezd|óta|[-‑]?t[óő]l\b|[-‑]?ig\b|befejez|végez|abbahagy|kilép|jöttem el|voltam", re.I)
+_DATE_CLAIM = re.compile(r"kezd|óta|[-‑]?t[óő]l\b|[-‑]?ig\b|befejez|végez|abbahagy|kilép|jöttem el", re.I)
+_NAME_GROUP = re.compile(r"(?:[A-ZÁÉÍÓÖŐÚÜŰ][\w-]{2,}\s?)+")
 CONTRADICTION_START = "Korábban azt írtad"
 
 
@@ -1367,21 +1409,26 @@ def contradiction_question(messages: list[CvChatMessage]) -> str:
     years = set(_YEAR.findall(last))
     if not years:
         return ""
-    names = [w for w in _WORD.findall(last) if w[:1].isupper() and len(w) >= 3]
+    # név = összefüggő nagybetűs szavak; ugyanaz a hely, ha a név minden szava egyezik
+    # („Szegedi Vízmű” ≠ „Szegedi Tudományegyetem”, „a Lidlnél” = „a Lidlnél”)
+    groups = [group.split() for group in _NAME_GROUP.findall(last)]
+
+    def same(word: str, other: str) -> bool:
+        a, b = _plain(word), _plain(other)
+        return _shared_prefix(a, b) >= max(4, 0.6 * min(len(a), len(b)))
+
     for earlier in reversed(users[:-1]):
         earlier_years = set(_YEAR.findall(earlier))
         if not earlier_years or not years - earlier_years:
             continue
-        for name in names:
-            stem = _plain(name)
-            for word in _WORD.findall(earlier):
-                other = _plain(word)
-                if word[:1].isupper() and _shared_prefix(stem, other) >= max(4, 0.6 * min(len(stem), len(other))):
-                    before = "–".join(sorted(earlier_years))
-                    return (
-                        f"{CONTRADICTION_START}, hogy {word} – {before}, most pedig {', '.join(sorted(years))}. "
-                        "Melyik a helyes?"
-                    )
+        earlier_names = [w for w in _WORD.findall(earlier) if w[:1].isupper()]
+        for group in groups:
+            if all(any(same(word, other) for other in earlier_names) for word in group):
+                before = "–".join(sorted(earlier_years))
+                return (
+                    f"{CONTRADICTION_START}, hogy {' '.join(group)} – {before}, most pedig "
+                    f"{', '.join(sorted(years))}. Melyik a helyes?"
+                )
     return ""
 
 
@@ -1447,8 +1494,8 @@ def backup_turn(
         turn.cv_data = (previous or cvd.parse(cv_markdown)).model_dump()
         note = f"{reason}, ezt a kérdést a szabályalapú kérdező tette fel. A legutóbbi válaszodat a következő körben írom bele az önéletrajzba."
     else:
-        turn.cv_markdown = _finish(assemble_cv(messages))
-        turn.cv_data = cvd.parse(turn.cv_markdown).model_dump()
+        data = cvd.tidy(cvd.parse(assemble_cv(floor_messages(messages))))
+        turn.cv_markdown, turn.cv_data = cvd.render(data), data.model_dump()
         note = f"{reason}, ezért most a válaszaidat szó szerint rendezem; megfogalmazni akkor tudom, amikor újra elérhető."
     return turn, note
 

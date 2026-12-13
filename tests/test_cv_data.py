@@ -284,3 +284,34 @@ def test_render_is_deterministic_hungarian_convention():
     assert out.index("### Raktáros – Lidl (2018–jelenleg)") < out.index("### Eladó – Spar (2015–2017)")
     assert out.index("## Munkatapasztalat") < out.index("## Tanulmányok")
     assert "- Angol – középfokú nyelvvizsga (B2)" in out  # táblázatból
+
+
+def test_floor_adds_a_missing_sentence_once_and_separately():
+    # élesben ugyanaz a mondat 10× került be (az évszámot a szóegyeztetés nem látta), és két munkahely egy pontba
+    floor = CvData(experience=[CvItem(title="2021–2023 hétvégente pultos voltam egy kávézóban. "
+                                            "2023 nyarán gyakornok voltam a Szegedi Vízműnél.")])
+    data = CvData(name="Varga Dóra", experience=[CvItem(title="Pultos", org="kávézó", start="2021", end="2023")])
+    once = cv_data.fill_missing_facts(data, floor)
+    assert [i.title for i in once.experience] == ["Pultos", "2023 nyarán gyakornok voltam a Szegedi Vízműnél"]
+    assert cv_data.fill_missing_facts(once, floor) == once
+
+
+def test_render_drops_repeated_lines_and_keeps_one_line_items_apart():
+    data = CvData(experience=[
+        CvItem(title="Raktáros", org="Lidl", start="2019", end="2021", bullets=["Áruátvétel", "Áruátvétel"]),
+        CvItem(title="Önkéntes voltam a Vöröskeresztnél"),
+    ])
+    md = cv_data.render(data)
+    assert md.count("Áruátvétel") == 1
+    assert md.index("Önkéntes") < md.index("### Raktáros")  # nem látszik a Lidl pontjának
+
+
+def test_tidy_drops_asides_skips_and_splits_sentences():
+    data = CvData(
+        projects=[CvItem(title="Projektek: – nincs")],
+        skills=[CvItem(bullets=["Excel", "Bocsi, hanem Ezüsthíd Hotel."])],
+        other=[CvItem(title="Most jut eszembe, a Lidlnél 2020-ban kezdtem. Önkéntes voltam a Vöröskeresztnél.")],
+    )
+    out = cv_data.tidy(data)
+    assert out.projects == [] and out.skills[0].bullets == ["Excel"]
+    assert [i.title for i in out.other] == ["Önkéntes voltam a Vöröskeresztnél"]

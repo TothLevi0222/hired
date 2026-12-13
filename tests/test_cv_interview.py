@@ -574,3 +574,38 @@ def test_cv_keeps_growing_while_the_model_is_down(client, monkeypatch):
     turn, _ = _interview(client, ANSWERS[:4])
     cv = turn["cv_markdown"]
     assert cv.startswith("# Szőke Éva") and "+36 30 123 4567" in cv and "## Tanulmányok" in cv
+
+
+# --- a complete-live-2 hibái (2026-12-05): ismétlődés, nyers sor, félig átvezetett javítás ---------------
+
+
+def _conv(*pairs: tuple[str, str, str]) -> list:
+    return [cv_interviewer.CvChatMessage(role=role, text=text, topic=topic) for role, text, topic in pairs]
+
+
+def test_correction_reaches_earlier_answers_and_asides_stay_out_of_the_floor():
+    messages = _conv(
+        ("bot", "Volt már munkád?", "tapasztalat"),
+        ("user", "2020-2023 recepciós voltam az Aranyhíd Hotelben, vendégeket fogadtam.", ""),
+        ("bot", "Milyen programokat ismersz?", "keszsegek"),
+        ("user", "Bocsi, a cég neve nem Aranyhíd Hotel, hanem Ezüsthíd Hotel.", ""),
+        ("bot", "Milyen nyelveken beszélsz?", "nyelvek"),
+        ("user", "Most jut eszembe, a Lidlnél 2020-ban kezdtem.", ""),
+    )
+    sources = cv_interviewer.source_messages(messages)
+    assert "recepciós voltam az Ezüsthíd Hotelben" in sources[1].text  # nem csonkul („az Hotelben”)
+    floor = [m.text for m in cv_interviewer.floor_messages(messages) if m.role == "user"]
+    assert floor == ["2020-2023 recepciós voltam az Ezüsthíd Hotelben, vendégeket fogadtam.", "", ""]
+
+
+def test_contradiction_needs_the_whole_place_name():
+    # „Szegedi Vízmű” nem ugyanaz, mint „Szegedi Tudományegyetem” – élesben ez téves visszakérdezés volt
+    messages = _conv(
+        ("bot", "Milyen iskolát végeztél?", "tanulmanyok"),
+        ("user", "Szegedi Tudományegyetem, gazdálkodás BSc, 2020-2024", ""),
+        ("bot", "Volt már munkád?", "tapasztalat"),
+        ("user", "2023 nyarán gyakornok voltam a Szegedi Vízműnél.", ""),
+    )
+    assert cv_interviewer.contradiction_question(messages) == ""
+    messages += _conv(("bot", "Projekt?", "projektek"), ("user", "A Szegedi Tudományegyetemen 2019-ben kezdtem.", ""))
+    assert cv_interviewer.contradiction_question(messages).startswith(cv_interviewer.CONTRADICTION_START)

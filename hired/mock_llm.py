@@ -602,7 +602,10 @@ def _cv_interviewer(inputs: dict[str, str]) -> CvChatModelTurn:
     )
 
     messages = [CvChatMessage(**item) for item in json.loads(inputs.get("conversation") or "[]")]
-    cv = cv_data.parse(assemble_cv(messages))
+    from .agents.cv_interviewer import floor_messages
+
+    # a szó szerinti önéletrajz a megtisztított üzenetekből (javítás átvezetve, mellékes megjegyzés nélkül)
+    cv = cv_data.tidy(cv_data.parse(assemble_cv(floor_messages(messages))))
     last_user = next((message.text for message in reversed(messages) if message.role == "user"), "")
     topic = next_topic(messages)
     if FINISH.match(last_user) and "egyeb" in answered_topics(messages):
