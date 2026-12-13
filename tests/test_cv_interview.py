@@ -618,3 +618,13 @@ def test_contacts_stay_letter_exact_after_proofreading():
     cv_interviewer.exact_contacts(turn, ["nora.balogh@example.com, 06 70 777 8899, Eger"])
     assert "nora.balogh@example.com · +36 70 777 8899" in turn.cv_markdown
     assert turn.cv_data["contacts"] == ["nora.balogh@example.com", "+36 70 777 8899"]
+
+
+def test_closing_answer_goes_to_its_topic():
+    # fix-live-1: „Mielőtt lezárom: … – projektek, nyelvek” → „angol B2” a Projektek alá került
+    messages = _conv(
+        ("bot", "Mielőtt lezárom: ezekről még nem írtál – projektek, nyelvek. Ha szeretnéd, írd meg most őket.", "kesz"),
+        ("user", "angol B2", ""),
+    )
+    md = cv_interviewer.assemble_cv(messages)
+    assert "angol B2" in md.split("## Nyelvek", 1)[-1] and "## Projektek" not in md

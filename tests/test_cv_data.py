@@ -340,3 +340,26 @@ def test_bullets_belong_to_their_own_job_and_period():
     assert out.experience[0].bullets == ["Banki rendszerek fejlesztése"]
     assert out.experience[1].bullets == ["6 fős csapat vezetése", "Az Optitechnél a fizetési rendszer átállását vezettem"]
     assert out.experience[2].bullets == ["Raktáros voltam a Lidlnél"]
+
+
+def test_floor_ignores_headings_and_city_and_keeps_numbers():
+    # fix-live-1: a „Szakmai” cím „igazolta” a „szakiskola”-t, a „Debrecen” város a „Debreceni Egyetem”-et,
+    # a „kb.” után kettévált a mondat, és a „20” elveszett
+    floor = CvData(education=[CvItem(title="hegeszto szakiskola 2010"),
+                              CvItem(title="Debreceni Egyetem, programtervező informatikus BSc, 2023 óta")],
+                   projects=[CvItem(title="Az órarend-tervezőt kb. 20 csoporttársam használta.")])
+    data = CvData(name="Kiss Bence", contacts=["Debrecen"], summary="Junior Python fejlesztő",
+                  projects=[CvItem(title="Órarend-tervező webapp")])
+    out = cv_data.fill_missing_facts(data, floor)
+    assert [i.title for i in out.education] == ["hegeszto szakiskola 2010", "Debreceni Egyetem, programtervező informatikus BSc, 2023 óta"]
+    assert "Az órarend-tervezőt kb. 20 csoporttársam használta" in [i.title for i in out.projects]
+
+
+def test_floor_sentence_about_an_existing_job_becomes_its_bullet():
+    # fix-live-1: a modell „Raktáros – Lidl (2020–2021)” tételt írt pont nélkül, a padló külön sorba tette
+    # a „2019–2021 raktáros voltam a Lidlnél…” mondatot
+    floor = CvData(experience=[CvItem(title="2019–2021 raktáros voltam a Lidlnél, árut vettem át és leltároztam.")])
+    data = CvData(experience=[CvItem(title="Raktáros", org="Lidl", start="2020", end="2021")])
+    out = cv_data.fill_missing_facts(data, floor)
+    assert len(out.experience) == 1
+    assert out.experience[0].bullets == ["Raktáros voltam a Lidlnél, árut vettem át és leltároztam"]

@@ -286,7 +286,7 @@ def verify(data: CvData, user_messages: list[str]) -> tuple[CvData, list[tuple[s
     return out, found
 
 
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-ZÁÉÍÓÖŐÚÜŰ0-9])")
+_SENTENCE_SPLIT = re.compile(r"(?<!\bkb\.)(?<!\bpl\.)(?<!\bstb\.)(?<!\bill\.)(?<=[.!?])\s+(?=[A-ZÁÉÍÓÖŐÚÜŰ0-9])")
 # Nem tartalom: kihagyás („– nincs”), javító mondat („nem X, hanem Y”), mellékes megjegyzés („Bocsi, …”).
 _NOT_CONTENT = re.compile(r"^[^:]{0,30}:?\s*[–-]?\s*(nincs|nincsen|nincs több|-+)\W*$|\bnem\b.{0,60}\bhanem\b|^\W*hanem\b", re.I)
 
@@ -300,7 +300,7 @@ def ongoing(data: CvData, user_messages: list[str]) -> CvData:
     Csak ha ugyanabban az üzenetben a tétel neve is szerepel – a „jelenleg” a felhasználó „óta”-ja."""
     out = data.model_copy(deep=True)
     for item in [*out.education, *out.experience, *out.projects, *out.other]:
-        name = ci._plain((item.org or item.title).split(" ")[0])[:5]
+        name = ci._plain((ci._WORD.findall(item.org or item.title) or [""])[0])[:5]
         if not re.fullmatch(r"(?:19|20)\d\d", item.start.strip()) or item.end.strip() or len(name) < 3:
             continue
         since = re.compile(rf"\b{item.start.strip()}\s*(?:óta|[-‑]?t[óő]l kezdve)\b", re.I)
@@ -317,7 +317,7 @@ def _sort_bullets(items: list[CvItem]) -> list[CvItem]:
     DataSoft alatt álltak), és a pontban a címétől eltérő időszak nem maradhat (élesben a cím 2020–2021,
     a pont 2019–2021 volt) – az időszakot a cím mondja."""
     def key(item: CvItem) -> str:
-        return ci._plain(item.org.split(" ")[0])[:5] if item.org.strip() else ""
+        return ci._plain((ci._WORD.findall(item.org) or [""])[0])[:5]
 
     keys = [key(item) for item in items]
     moved: list[list[str]] = [[] for _ in items]
@@ -371,13 +371,25 @@ def _missing(text: str, have: "ci._Said") -> bool:
     rövidítés, technológia) nincs benne, vagy a tartalmas szavainak több mint a fele hiányzik. Az évszám
     nem kulcs: a szóegyeztetés nem látja, és élesben emiatt minden körben újra bekerült a mondat."""
     words = ci._WORD.findall(text)
-    names = [w for w in words[1:] if w[:1].isupper() and len(w) >= 3]
+    # a mondat eleji szó is név, ha nagybetűs szó követi („Debreceni Egyetem”)
+    names = [w for i, w in enumerate(words) if w[:1].isupper() and len(w) >= 3
+             and (i or (len(words) > 1 and words[1][:1].isupper()))]
     names += [t for t in re.findall(r"[\w+#.]+", text) if fact_checker._is_distinctive_token(t.strip("."), first=False)]
-    if any(not have.has(name.strip(".")) for name in names):
+    if any(not have.grounded(name.strip(".")) for name in names):  # „Lidlnél” ↔ „Lidl”
+        return True
+    # szám (évszámon kívül: azt a cím időszaka hordozza) – „kb. 20 csoporttársam használta”
+    if any(int(n) not in have.numbers for n in re.findall(r"\d+", text) if not 1900 <= int(n) <= 2099):
         return True
     content = [w for w in words if len(ci._plain(w)) >= 4 and w.lower() not in ci._CONNECTORS
                and not ci._plain(w).startswith(ci.WORDING_ROOTS)]
-    return bool(content) and 2 * sum(not have.grounded(w) for w in content) > len(content)
+    return bool(content) and 2 * sum(not have.grounded(w) for w in content) >= len(content)
+
+
+def _content(data: CvData) -> "ci._Said":
+    """Az önéletrajz tartalma szakaszcímek és elérhetőség nélkül (a „Szakmai” cím ne „igazolja” a
+    „szakiskola” szót, a „Debrecen” város a „Debreceni Egyetem”-et)."""
+    text = render(data.model_copy(update={"contacts": []}))
+    return ci._Said("\n".join(line for line in text.splitlines() if not line.startswith("## ")))
 
 
 def fill_missing_facts(data: CvData, floor: CvData) -> CvData:
@@ -389,19 +401,28 @@ def fill_missing_facts(data: CvData, floor: CvData) -> CvData:
         out.name, out.name_src = floor.name, floor.name_src
     if not out.summary.strip():
         out.summary, out.summary_src = floor.summary, floor.summary_src
-    have = ci._Said(render(out))
+    have = _content(out)
     for name in ("education", "experience", "projects", "other"):
         for item in getattr(floor, name):
             for sentence in _SENTENCE_SPLIT.split(item_heading(item) or " ".join(item.bullets)):
                 sentence = sentence.strip().rstrip(".")
                 if sentence and _missing(sentence, have):
-                    getattr(out, name).append(CvItem(title=sentence, src=item.src))
-                    have = ci._Said(render(out))
+                    # a már meglévő tétel cégét említő mondat annak pontja lesz (időszak nélkül: azt a cím mondja)
+                    plain = ci._plain(sentence)
+                    owner = next((i for i in getattr(out, name) if i.org.strip()
+                                  and len(key := ci._plain((ci._WORD.findall(i.org) or [""])[0])[:5]) >= 3 and key in plain), None)
+                    if owner is not None:
+                        bullet = _RANGE.sub(" ", sentence).strip(" ,;")
+                        owner.bullets.append(bullet[:1].upper() + bullet[1:])
+                        owner.src = sorted(set(owner.src) | set(item.src))
+                    else:
+                        getattr(out, name).append(CvItem(title=sentence, src=item.src))
+                    have = _content(out)
     for item in floor.skills:
         lost = [skill for skill in item.bullets if _missing(skill, have)]
         if lost:
             out.skills.append(CvItem(bullets=lost, src=item.src))
-            have = ci._Said(render(out))
+            have = _content(out)
     for item in floor.languages:
         if _missing(" ".join([item.title, item.level]), have):
             out.languages.append(item)

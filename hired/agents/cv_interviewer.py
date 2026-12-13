@@ -910,6 +910,9 @@ def answered_topics(messages: list[CvChatMessage]) -> dict[str, list[str]]:
                 listed = message.text.split("–", 1)[-1]
                 topic = min((t for t, label in TOPIC_LABELS.items() if label in listed),
                             key=lambda t: listed.index(TOPIC_LABELS[t]), default=topic)
+                answer = next((m.text for m in messages[messages.index(message) + 1:] if m.role == "user"), "")
+                if TOPIC_LABELS["nyelvek"] in listed and any(_language_of(w) for w in _WORD.findall(answer)):
+                    topic = "nyelvek"  # „angol B2” a nyelvekhez, akkor is, ha elöl a projektek álltak
         elif message.text.strip():
             answers.setdefault(topic, []).append(message.text.strip())
     return answers

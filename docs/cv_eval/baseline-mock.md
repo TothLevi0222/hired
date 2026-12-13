@@ -1,4 +1,4 @@
-# Chatbot-mérés – mock  (2026-12-13 23:12)
+# Chatbot-mérés – mock  (2026-12-13 23:30)
 
 | Forgatókönyv | Kitalált | Hiányzó tény | Ismétlődő | Nyers/mellékes | Elérhetőség | Ellentmondó időszak | Összemosott tétel | Kódtörlés | Kör | Lefedés | Lezárult | Újrakérdezés | Visszakérdezett | mp/kör |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
