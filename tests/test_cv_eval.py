@@ -86,3 +86,8 @@ def test_independent_invented_check_catches_typical_additions():
     assert cv_eval.invented(cv, said, scenario) == ["3", "docker", "megbizhat"]
     assert cv_eval.invented("# Kiss Bence\n+36 20 111 2233\n- Python, Flask", said, scenario) == []
     assert cv_eval.invented("# Kiss Bence\n## Projektek\ntbd\n## Nyelvek\n- …", said, scenario) == ["tbd", "…"]
+
+
+def test_phone_check_does_not_read_across_lines():
+    typed = "szoke eva, 06 30 555 6677\n2022 nyarán pénztáros voltam a Tescóban"
+    assert cv_eval.defects("# Szőke Éva\n+36 30 555 6677\n", typed)["contacts"] == []

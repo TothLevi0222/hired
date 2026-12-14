@@ -322,7 +322,8 @@ def defects(cv: str, user_text: str) -> dict[str, list[str]]:
         body = re.sub(r"^\s*[-*•+]\s*", "", line)
         if _RAW.search(body) or (line.lstrip().startswith("-") and (len(body) > 140 or _SENTENCES.search(body))):
             found["raw"].append(body[:80])
-    for kind, token in fact_checker.contacts(user_text):
+    # soronként: a telefonszám-felismerő a sortörésen át a következő sor évszámát is hozzávette (fix-live-3)
+    for kind, token in (c for line in user_text.splitlines() for c in fact_checker.contacts(line)):
         if kind == "phone":
             if not any(key == cv_interviewer.phone_key(token) for _s, _e, key in cv_interviewer.phone_spans(cv)):
                 found["contacts"].append(token)

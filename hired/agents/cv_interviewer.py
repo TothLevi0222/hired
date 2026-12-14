@@ -1400,6 +1400,11 @@ async def chat_turn(
         turn.reply = f"{ask_back(problems)}\n\n{turn.reply}"
     if turn.cv_markdown and (turn.done or turn.topic == DONE):
         notes.append(await proofread_cv(llm, turn, timeout=min(PROOFREAD_TIMEOUT, max(5.0, deadline - loop.time()))))
+    if turn.done and turn.cv_data:
+        # a kész önéletrajzból semmi elmondott nem hiányozhat (fix-live-3: az utolsó körben kétszer is
+        # kiesett a Tanulmányok); a nyelvi ellenőr javításai az adatban is ott vannak
+        final = apply_floor(CvData.model_validate(turn.cv_data), messages)
+        turn.cv_data, turn.cv_markdown = final.model_dump(), cvd.render(final)
     exact_contacts(turn, user_messages)
     return turn, " ".join(note for note in notes if note)
 

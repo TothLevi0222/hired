@@ -663,3 +663,28 @@ def test_backup_after_timeout_still_adds_the_users_facts():
     turn = CvChatTurn(reply="Volt már munkád?", topic="tapasztalat", cv_markdown="", done=False)
     turn, _note = cv_interviewer.backup_turn(turn, messages, "# Kiss Bence\n\n## Készségek\n- Python", "Időtúllépés", previous)
     assert "Junior Python fejlesztő" in turn.cv_markdown and "Debreceni Egyetem" in turn.cv_markdown
+
+
+@pytest.mark.anyio
+async def test_finished_cv_keeps_every_told_fact(monkeypatch):
+    # fix-live-3: a lezáró körben a Tanulmányok kétszer is kiesett; a kész önéletrajzon a padló még egyszer fut
+    from hired.models import CvChatModelTurn, CvData
+
+    class Stub:
+        mode, label = "live", "stub"
+
+        async def structured(self, **_kw):
+            return CvChatModelTurn(reply="Kész.", topic="kesz", done=True, cv=CvData(name="Balogh Nóra"))
+
+    async def no_proofread(*_a, **_k):
+        return ""
+
+    monkeypatch.setattr(cv_interviewer, "proofread_cv", no_proofread)
+    messages = _conv(
+        ("bot", "Hogy hívnak?", "nev"), ("user", "Balogh Nóra", ""),
+        ("bot", "Milyen iskolát végeztél?", "tanulmanyok"),
+        ("user", "Eszterházy Károly Egyetem, turizmus-vendéglátás BSc, 2016-2019", ""),
+        ("bot", "Mielőtt lezárom: ezekről még nem írtál – nyelvek.", "kesz"), ("user", "kész", ""),
+    )
+    turn, _note = await cv_interviewer.chat_turn(Stub(), messages, "# Balogh Nóra\n", {"name": "Balogh Nóra"})
+    assert turn.done and "Eszterházy Károly Egyetem" in turn.cv_markdown
