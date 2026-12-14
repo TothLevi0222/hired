@@ -1373,15 +1373,7 @@ async def chat_turn(
         data = cvd.merge(previous, model_cv)
     data, problems = cvd.verify(cvd.ongoing(cvd.tidy(data), user_messages), user_messages)
     if not (pair and notes):
-        # Padló: amit a felhasználó elmondott, de a modell kihagyott (élesben a kis modell gyakran üresen
-        # hagyta a mezőket), az mondatonként, a saját szavaival kerül be – így elmondott tény nem veszhet el.
-        floor = cvd.tidy(cvd.parse(assemble_cv(floor_messages(messages))))
-        data, _floor_problems = cvd.verify(cvd.fill_missing_facts(data, floor), user_messages)
-        data.languages = cvd.user_languages(floor) or data.languages
-        if not data.summary.strip():  # „szoke eva vagyok, …, frontend allast keresek” – a cél egy másik válaszban
-            data.summary = goal_clause(user_messages)
-        # bármelyik válaszban megadott elérhetőség („szoke eva vagyok, szeged, eva@…”) is bekerül, ha hiányzik
-        data = cvd.merge(cvd.CvData(contacts=list(contact_tokens(user_messages).values())), data)
+        data = apply_floor(data, messages)
     turn = CvChatTurn(
         reply=answer.reply, topic=answer.topic, cv_markdown=cvd.render(data), done=answer.done,
         cv_data=data.model_dump(),
@@ -1423,6 +1415,22 @@ def goal_clause(user_messages: list[str]) -> str:
             clause = match.group().strip()
             return clause[:1].upper() + clause[1:] + "."
     return ""
+
+
+def apply_floor(data: CvData, messages: list[CvChatMessage]) -> CvData:
+    """Padló: amit a felhasználó elmondott, de az önéletrajzból hiányzik (a modell kihagyta, vagy nem is
+    válaszolt), az mondatonként, a saját szavaival kerül be – így elmondott tény nem veszhet el. A
+    tartalék úton is fut: élesben a modell gyakran időtúllépett, és a tartalék a régi önéletrajzot hagyta."""
+    from . import cv_data as cvd
+
+    user_messages = [m.text for m in source_messages(messages) if m.role == "user"]
+    floor = cvd.tidy(cvd.parse(assemble_cv(floor_messages(messages))))
+    data, _floor_problems = cvd.verify(cvd.fill_missing_facts(data, floor), user_messages)
+    data.languages = cvd.user_languages(floor) or data.languages
+    if not data.summary.strip():  # „szoke eva vagyok, …, frontend allast keresek” – a cél egy másik válaszban
+        data.summary = goal_clause(user_messages)
+    # bármelyik válaszban megadott elérhetőség („szoke eva vagyok, szeged, eva@…”) is bekerül, ha hiányzik
+    return cvd.merge(cvd.CvData(contacts=list(contact_tokens(user_messages).values())), data)
 
 
 def exact_contacts(turn: CvChatTurn, user_messages: list[str]) -> None:
@@ -1541,9 +1549,9 @@ def backup_turn(
     answered_before = messages[:-1] if messages and messages[-1].role == "user" else messages
     model_written = bool(cv_markdown.strip()) and _finish(cv_markdown) != _finish(assemble_cv(answered_before))
     if model_written and turn.topic != DONE:
-        turn.cv_markdown = _finish(cv_markdown)
-        turn.cv_data = (previous or cvd.parse(cv_markdown)).model_dump()
-        note = f"{reason}, ezt a kérdést a szabályalapú kérdező tette fel. A legutóbbi válaszodat a következő körben írom bele az önéletrajzba."
+        data = apply_floor(previous or cvd.parse(cv_markdown), messages)
+        turn.cv_markdown, turn.cv_data = cvd.render(data), data.model_dump()
+        note = f"{reason}, ezt a kérdést a szabályalapú kérdező tette fel. Ami még hiányzott, azt a saját szavaiddal beírtam; megfogalmazni a következő körben tudom."
     else:
         data = cvd.tidy(cvd.parse(assemble_cv(floor_messages(messages))))
         turn.cv_markdown, turn.cv_data = cvd.render(data), data.model_dump()

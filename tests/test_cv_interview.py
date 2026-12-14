@@ -649,3 +649,17 @@ def test_repeated_closing_question_uses_its_own_answer():
                      ("bot", gate, "kesz"), ("user", "angol B2", ""))
     answers = cv_interviewer.answered_topics(messages)
     assert "angol B2" in answers.get("nyelvek", []) and "Sudoku-megoldó Pythonban" in answers.get("projektek", [])
+
+
+def test_backup_after_timeout_still_adds_the_users_facts():
+    # fix-live-2: a modell 10 körből 8-szor időtúllépett, a tartalék a régi önéletrajzot hagyta – tanulmány, cél hiányzott
+    from hired.models import CvData
+    messages = _conv(
+        ("bot", "Milyen munkát keresel?", "cel"), ("user", "Junior Python fejlesztő gyakornoki helyet keresek.", ""),
+        ("bot", "Milyen iskolát végeztél?", "tanulmanyok"),
+        ("user", "Debreceni Egyetem, programtervező informatikus BSc, 2023 óta", ""),
+    )
+    previous = CvData(name="Kiss Bence", projects=[])
+    turn = CvChatTurn(reply="Volt már munkád?", topic="tapasztalat", cv_markdown="", done=False)
+    turn, _note = cv_interviewer.backup_turn(turn, messages, "# Kiss Bence\n\n## Készségek\n- Python", "Időtúllépés", previous)
+    assert "Junior Python fejlesztő" in turn.cv_markdown and "Debreceni Egyetem" in turn.cv_markdown
