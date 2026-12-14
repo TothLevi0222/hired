@@ -628,13 +628,14 @@ def main() -> None:
     parser.add_argument("--live", action="store_true", help="a .env szerinti éles modellel (lassú)")
     parser.add_argument("--only", nargs="*", help="csak ezek a forgatókönyvek")
     parser.add_argument("--save", help="mentés a docs/cv_eval/NÉV.json és .md fájlba")
+    parser.add_argument("--parallel", type=int, default=3, help="egyszerre futó forgatókönyvek (éles kerethez: 1)")
     parser.add_argument("--rescore", help="egy elmentett futás (docs/cv_eval/NÉV.json) újrapontozása, modellhívás nélkül")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     if args.rescore:
         report = rescore(json.loads((RESULTS / f"{args.rescore}.json").read_text(encoding="utf-8")))
     else:
-        report = asyncio.run(evaluate(live=args.live, only=args.only))
+        report = asyncio.run(evaluate(live=args.live, only=args.only, parallel=args.parallel))
     print(to_markdown(report))
     if args.save:
         RESULTS.mkdir(parents=True, exist_ok=True)

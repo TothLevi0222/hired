@@ -688,3 +688,14 @@ async def test_finished_cv_keeps_every_told_fact(monkeypatch):
     )
     turn, _note = await cv_interviewer.chat_turn(Stub(), messages, "# Balogh Nóra\n", {"name": "Balogh Nóra"})
     assert turn.done and "Eszterházy Károly Egyetem" in turn.cv_markdown
+
+
+def test_backup_turn_also_asks_about_a_contradiction():
+    from hired.models import CvData
+    messages = _conv(
+        ("bot", "Volt már munkád?", "tapasztalat"), ("user", "2019-2021 raktáros voltam a Lidlnél.", ""),
+        ("bot", "Milyen programokat ismersz?", "keszsegek"), ("user", "Most jut eszembe, a Lidlnél 2020-ban kezdtem.", ""),
+    )
+    turn = CvChatTurn(reply="Milyen nyelveken beszélsz?", topic="nyelvek", cv_markdown="", done=False)
+    turn, _note = cv_interviewer.backup_turn(turn, messages, "# Horváth Máté\n", "Időtúllépés", CvData(name="Horváth Máté"))
+    assert turn.reply.startswith(cv_interviewer.CONTRADICTION_START) and not turn.done

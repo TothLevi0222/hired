@@ -1551,6 +1551,14 @@ def backup_turn(
     önéletrajz kell, ezért ott is a válaszok összeállítása kerül be."""
     from . import cv_data as cvd
 
+    conflict = contradiction_question(messages)
+    if conflict:  # a tartalék is visszakérdez (fix-live-3: a visszakérdezés egy tartalékkörre esett, és elmaradt)
+        turn.done, turn.reply = False, conflict
+        turn.topic = turn.topic if turn.topic != DONE else next_topic(messages)
+        if previous is not None or cv_markdown.strip():
+            data = previous or cvd.parse(cv_markdown)
+            turn.cv_markdown, turn.cv_data = cvd.render(data), data.model_dump()
+            return turn, f"{reason}, ezt a kérdést a szabályalapú kérdező tette fel."
     answered_before = messages[:-1] if messages and messages[-1].role == "user" else messages
     model_written = bool(cv_markdown.strip()) and _finish(cv_markdown) != _finish(assemble_cv(answered_before))
     if model_written and turn.topic != DONE:
