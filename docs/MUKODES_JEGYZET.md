@@ -108,7 +108,7 @@ A `HIRED_tervdokumentum.md` (és a PDF) a november 24-i állapotot írja le:
 
 - „Az éles (claude) mód kódja megvan, de … még nem volt kipróbálva”: ellenőrizni kell, igaz-e még.
 - „Egy teljes futás akár 11 modellhívás”: a nyelvi ellenőrrel, a záró ellenőrzéssel és a javító körrel több is lehet (elemzés, illesztés, körönként 3, záró ellenőrzés, nyelvi ellenőr). Ki kellene mérni.
-- „Javasolt munkamegosztás (3 fő)”: a leadás után már nem aktuális.
+- „Javasolt munkamegosztás (3 fő)”: a leadás után már nem aktuális. **Megvalósult (2026-12-13):** a rész kikerült a README-ből.
 
 A README tényadatait a dokumentáló munkamenet tartja karban, ezért ezt neki jeleztem.
 

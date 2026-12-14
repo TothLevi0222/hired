@@ -151,7 +151,7 @@ hired/
   server.py          FastAPI: REST + élő eseményfolyam (SSE), méretkorlátok, Host-ellenőrzés
 web/                 a felület (sima HTML/CSS/JS, build nélkül)
 data/demo/           tíz kitalált önéletrajz (informatika, egészségügy, mérnöki, szakmunka, kereskedelem, pénzügy, oktatás), demó-postafiók, demó interjú-postafiók, elmentett hirdetések
-tests/               410 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
+tests/               432 teszt: a teljes folyamat mock módban, a végpontok, a böngészőügynök, a tényellenőrzés és a biztonsági regressziós tesztek
 beadas/              a kurzus leadandó anyagai, leadásonként egy mappában
 docs/                VALTOZASNAPLO.md – mi változott és mikor, a legújabb felül; MUKODES_JEGYZET.md – mi működik most és hogyan; CHATBOT_TUDASA.md – mit tud az önéletrajz-chatbot, mérésekkel;
                      cv_eval/ – az önéletrajz-interjú mérőkészletének alapvonalai (mock és éles)
@@ -233,9 +233,3 @@ A részletek: [beadas/2_biztonsagi_audit_es_dokumentacio/biztonsagi_audit_es_dok
 - **A hirdetés teljes szövege:** a LinkedIn-értesítő e-mail csak pozíciót, céget, helyszínt és linket tartalmaz, a hirdetés szövegét nem. Mivel a LinkedInről nem töltünk le semmit, a gyors pontozás csak a címből dolgozik, a kiválasztott hirdetés szövegét pedig a felhasználó másolja be (a demóban mind a hat hirdetéshez el van mentve: `data/demo/postings/`).
 - **Modell és sebesség:** az alapértelmezett modell `claude-opus-5-5`. Egy futás modellhívásai: hirdetéselemzés és illesztés, körönként író, tényellenőr és HR-kritikus (az utóbbi kettő egyszerre fut), legfeljebb 3 kör és egy javító kör, a végén záró tényellenőrzés, nyelvi ellenőr és végső pontozás; érdemes kimérni, és ha lassú, a `HIRED_MODEL` változóval gyorsabb modellt választani.
 - **Feltöltött önéletrajzok:** alapelv, hogy szöveg nem veszhet el: ami a fájlban szövegként szerepel, az a Markdownba kerül. A PDF-ből pozíció, betűméret és félkövér szedés alapján rakjuk össze a sorokat; a kéthasábos (oldalsávos) elrendezést már a szövegdarabok szintjén bontjuk hasábokra, és a külön kirajzolt szóközök is megmaradnak. Word (.docx) fájlból a stílusok (a magyar Word stílusai is), a táblázatok, a szövegdobozok, a SmartArt-ábrák, a fejléc, a lábléc és a lábjegyzetek alapján készül a Markdown. A linkek címe (URL) a link szövege mellé kerül zárójelben, Wordből és PDF-ből is. Éles módban ezután a modell rendezi Markdownná, de csak akkor fogadjuk el, ha kódszinten igazolható, hogy soronként szó szerint egyezik a forrással (nincs új szó, és semmi nem maradt ki, tűrés nélkül); különben a szabályalapú eredmény marad. Képet (pl. fényképet) nem olvasunk be: ha a fájlban kép van, a felület szól róla. Szkennelt (képként mentett) PDF-et ezért nem tud olvasni; az eredmény a felületen szerkeszthető.
-
-## Javasolt munkamegosztás (3 fő)
-
-1. **Ügynökök és promptok** – éles mód kipróbálása, a promptok és a szempontrendszer hangolása a demó-önéletrajzokon; hogy a pontszám tényleg nőjön körről körre.
-2. **Állásfelderítés és bemenet** – saját postafiók (IMAP), a demó-postafiók beállítása, PDF-önéletrajzok kezelése.
-3. **Felület, demó és prezentáció** – a webes felület csiszolása, letöltés, a demó-forgatókönyv begyakorlása, diák.

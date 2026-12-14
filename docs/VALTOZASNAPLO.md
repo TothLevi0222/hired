@@ -2,15 +2,44 @@
 
 Mi változott és mikor, a legújabb felül. A „Folyamatban” rész a még nem commitolt munkát mutatja, a dátumos részek a git-előzményekből készülnek (zárójelben a commit).
 
-_Utolsó frissítés: 2026-12-07_
+_Utolsó frissítés: 2026-12-14_
 
-## Folyamatban (még nincs commitolva)
+## Folyamatban
 
 Nincs.
 
+## 2026-12-14
+
+A GitHubon:
+
+- **README: kikerült a „Javasolt munkamegosztás (3 fő)” rész** – a leadás után már nem aktuális. A `docs/MUKODES_JEGYZET.md` megvalósultnak jelöli. Fájlok: `README.md`, `docs/MUKODES_JEGYZET.md`.
+- **Elmondott tény a végleges önéletrajzból sem eshet ki** (`7ab26d8`): lezárás után a kész önéletrajzon még egyszer lefut a pótlás (a harmadik éles futáson a lezáró körben kétszer kiesett a Tanulmányok rész). A mérés a telefonszámot soronként ellenőrzi.
+- **A tartalék kör is visszakérdez ellentmondásnál** (`ba588da`): ha a modell nem válaszol időben, a chat ellentmondó évszámnál ilyenkor is rákérdez. A mérés új kapcsolója: `--parallel` (egyszerre futó forgatókönyvek; szűk éles kerethez 1). Tesztek: 429 → 432.
+- **Negyedik éles futás** (`docs/cv_eval/fix-live-4`, a `ba588da` állapotán, groq/openai/gpt-oss-120b modellel, a harmadikkal azonos feltételekkel): kitalált adat 0, ismétlődő, nyers, elérhetőségi, időszak- és összemosási hiba 0, lefedés 62/64, lezárás 9/9, téves riasztás 1/10, átcsúszás 0/20; az ellentmondásra visszakérdezett. **Hiányzó tény 6**: az ékezet nélkül begépelt névből és tételekből (Szabó Péter, Szőke Éva, raktáros, hegesztő) 5, mellé a SAP és az Opera. Sebesség 21–56 mp/kör (a szolgáltató percenkénti kerete miatt lassú). A GitHubon lévő változat kisebb modellel mért eredményéhez (hiányzó 5–6, lefedés 58–60/64, ismétlődő sor 17–33, nyers sor 11–22) képest a hiányzó tények száma nem rosszabb, a minőséghibák megszűntek. A modellek különbözősége miatt a két mérés nem egyenlő feltételű.
+- **Harmadik éles futás** (`docs/cv_eval/fix-live-3`, a `c1b3ebc` állapotán, groq/openai/gpt-oss-120b modellel – az eddigiek kisebb modellel futottak, így nem egyenlő feltételek): kitalált adat 0, hiányzó tény 3, ismétlődő és nyers sor 0, lefedés 62/64, lezárás 9/9, téves riasztás 1/10, átcsúszás 0/20; 25–39 mp/kör (a szolgáltató percenkénti kerete miatt). A `7ab26d8` és a `ba588da` változaton még nem volt éles futás.
+- **A tartalék út is pótolja az elmondott tényeket** (`c1b3ebc`): ha a modell nem válaszol időben, és a chat a tartalék úton megy tovább, a kód akkor is pótolja a felhasználó elmondott tényeit (eddig ilyenkor a régi önéletrajz maradt). Ok: a második éles futáson (`docs/cv_eval/fix-live-2`, a `46b184e` állapotán) a modell körönként 45–60 mp alatt sem válaszolt: kitalált adat 0, minőséghiba 1, lezárás 9/9, de hiányzó tény 25, lefedés 45/64. A javított változaton még nem volt éles futás. Tesztek: 428 → 429.
+- **Javítások kódátnézés után** (`77471d9`): a nyelveket csak akkor rakja össze a kód a felhasználó szavaiból, ha minden szint tartalmas; a nyelv előtti szintet is látja („anyanyelvem magyar” → Magyar – anyanyelvem), különben a modell változata marad (eddig pl. „Angolul – és” sor kerülhetett be). A pótolt mondat csak a teljes cégnév egyezésekor lesz egy meglévő tétel pontja, így két hasonló nevű intézmény (pl. Szegedi Tudományegyetem és egy szegedi gimnázium) nem olvad össze. A felhasználó saját készségcsoport-címe megmarad, ha minden szavát ő mondta. Az ismételt lezáró kérdés a saját válaszát nézi. Tesztek: 426 → 428.
+- **Önéletrajz-interjú: ellenőrzött készségcsoport, nyelvek a te szavaiddal, lezárás hurok helyett** (`46b184e`): kitalált vagy elírt csoportcím (pl. „Irodái késznevek:”) nem kerülhet az önéletrajzba, csak egy rögzített lista elemei. A nyelvek nyelvenként a felhasználó szavaival állnak, a KER-szint a rögzített táblázatból (pl. „középfokú nyelvvizsga (B2)”). Ha minden téma megvan, két „nincs több” után a chat lezár. Ha az első válasz több témát mond egyszerre, a célpozíció is bekerül. A mérés a kitalált csoportcímet nyers sornak számolja. Tesztek: 423 → 426.
+- **Elmondott tény nem vész el a pótlásnál** (`b82ad72`, 12-13): a fejezetcím és az elérhetőség már nem számít „meglévő” ténynek; a mondat eleji név és a mondatból hiányzó szám hiányzónak számít; a „kb.” nem vág ketté mondatot. Ha a pótolt mondat egy meglévő munkahely cégét említi, annak a pontja lesz; a lezáró kérdésre adott nyelvi válasz a Nyelvek alá kerül. Első éles futás a javítások után (`docs/cv_eval/fix-live-1`): minőséghiba 0 minden forgatókönyvben, kitalált adat 0, téves riasztás 1/10, átcsúszás 0/20; de 17 tény hiányzott, lefedés 51/64, lezárás 8/9; a további éles futások még hátravannak. Tesztek: 420 → 423.
+
+## 2026-12-13
+
+A GitHubon:
+
+- **Tisztább kész önéletrajz az önéletrajz-interjúból** (`8fa85cd`, `3bf5556`, `7ec2200`): nincs ismétlődő sor, és nem kerül be mellékes vagy nyers mondat („Bocsi, hanem …”, „Most jut eszembe …”, „– nincs”). A „nem X, hanem Y” javítás a korábbi válaszokra is érvényes. Az e-mail-cím és a többi elérhetőség betűre pontosan úgy áll, ahogy beírtad. A „2018 óta” időszakból „2018–jelenleg” lesz. Egy másik munkahelyről szóló mondat a saját tételéhez kerül, és két munkahely nem olvad össze egy pontba. Ellentmondásnál a visszakérdezés a teljes cég- vagy iskolanevet írja ki.
+- **A tényvédelem kevesebb jogos sort vesz ki** (`b778b9c`): téves riasztás 4/10 → 1/10, átcsúszás továbbra is 0/20.
+  Mock mérés: kitalált 0, hiányzó tény 6 → 4, ismétlődő és nyers sor 0, lefedés 64/64, lezárás 9/9; az éles mérés még hátravan. Új végpont, környezeti változó és függőség nincs. Tesztek: 412 → 420.
+- **A chatbot-mérés a kész önéletrajz minőséghibáit is számolja** (`80f785e`; fejlesztői eszköz, a felhasználói működés nem változott): a `hired/cv_eval.py` méri az ismétlődő sort, a nyers vagy mellékes sort (pl. „Bocsi, hanem …”, „most jut eszembe”, „– nincs”, túl hosszú vagy több mondatot összefűző pont), a betűre nem egyező elérhetőséget, a tételen belül ellentmondó időszakot és az összemosott tételt. Új kapcsoló: `--rescore NÉV`, egy elmentett futás újrapontozása modellhívás nélkül. A legutóbbi éles futás újrapontozva: ismétlődő sor 33, nyers sor 22, elérhetőség 2, ellentmondó időszak 2, összemosott tétel 4 (`docs/cv_eval/complete-live-*-rescored`); ezek javítása következik. Új teszt a `tests/test_cv_eval.py`-ban: a mock mérés ezekben sem romolhat. Tesztek: 411 → 412.
+
+## 2026-12-08
+
+A GitHubon:
+
+- **Nyelvi ellenőr: azonos javítás egyszer, teljes szöveggel** (`f4ac061`): ha egy sor kétszer szerepel, a „Nyelvi ellenőr” kártyán a javítása csak egyszer jelenik meg. A javítás teljes szövege megmarad, a 140 karakteres levágás már csak a kiírásnál történik; így a hosszú, csak nyelvileg javított sor sincs kiemelve az összehasonlításban, és az önéletrajz-chatbot is beírja az adatba. Fájlok: `hired/agents/proofreader.py`, `hired/agents/cv_interviewer.py`, `web/app.js`. Új teszt: `test_repeated_line_is_reported_once_and_in_full`. Tesztek: 410 → 411.
+
 ## 2026-12-07
 
-Helyben commitolva, még nincs a GitHubon:
+A GitHubon:
 
 - **A csak nyelvi javítás nincs kiemelve az összehasonlításban** (`4af36b7`): az „Eredeti és igazított önéletrajz” nézetben az a sor, amely csak a nyelvi ellenőr javításától (elírás, írásjel) tér el, már nem zöld és nem áthúzott; a számláló végén: „N sorban csak nyelvi javítás (nincs kiemelve)”. Fájl: `web/app.js`. Új végpont, környezeti változó és teszt nincs.
 
