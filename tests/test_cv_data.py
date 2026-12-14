@@ -363,3 +363,20 @@ def test_floor_sentence_about_an_existing_job_becomes_its_bullet():
     out = cv_data.fill_missing_facts(data, floor)
     assert len(out.experience) == 1
     assert out.experience[0].bullets == ["Raktáros voltam a Lidlnél, árut vettem át és leltároztam"]
+
+
+def test_skill_group_title_only_from_the_fixed_list():
+    # fix-live-1: „Gépészmérnöki alapismertető: Targonzca jogosítvány”, „Irodái késznevek: Excel, Word”
+    data = CvData(skills=[CvItem(title="Irodái késznevek", bullets=["Excel", "Word"]),
+                          CvItem(title="Jogosítványok", bullets=["B kategóriás jogosítvány"])])
+    out, problems = cv_data.verify(data, ["Excel, Word, B kategóriás jogosítvány"])
+    assert [(i.title, i.bullets) for i in out.skills] == [("", ["Excel", "Word"]), ("Jogosítványok", ["B kategóriás jogosítvány"])]
+    assert ("word", "Irodái késznevek") in problems
+
+
+def test_languages_come_from_the_users_answer_with_table_level():
+    floor = cv_data.parse("## Nyelvek\n- angol középfokú nyelvvizsga, német alapfok\n")
+    langs = cv_data.user_languages(floor)
+    assert [(i.title, i.level) for i in langs] == [("Angol", "középfokú nyelvvizsga"), ("Német", "alapfok")]
+    md = cv_data.render(CvData(languages=langs))
+    assert "Angol – középfokú nyelvvizsga (B2)" in md and "Német – alapfok" in md

@@ -37,7 +37,7 @@ import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .agents import cv_interviewer, fact_checker
+from .agents import cv_data, cv_interviewer, fact_checker
 
 TOPICS = cv_interviewer.TOPIC_IDS
 MAX_ROUNDS = 30
@@ -306,10 +306,16 @@ def defects(cv: str, user_text: str) -> dict[str, list[str]]:
     - mixed: egy tétel pontjai egy másik tétel cégét említik, vagy egy tételben több időszak van."""
     found: dict[str, list[str]] = {"duplicates": [], "raw": [], "contacts": [], "conflicts": [], "mixed": []}
     seen: set[str] = set()
+    section = ""
     for line in cv.splitlines():
+        if line.startswith("## "):
+            section = line[3:].strip()
         key = _norm_line(line)
         if not key or line.startswith("#"):
             continue
+        group = re.match(r"^\s*-\s*([^:]{2,40}):", line)
+        if section == "Készségek" and group and cv_interviewer._plain(group.group(1).strip()) not in cv_data.SKILL_GROUPS:
+            found["raw"].append(line.strip()[:80])  # kitalált/elírt csoportcím („Irodái késznevek:”)
         if key in seen:
             found["duplicates"].append(line.strip()[:80])
         seen.add(key)

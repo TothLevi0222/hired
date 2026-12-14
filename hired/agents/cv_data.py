@@ -211,6 +211,31 @@ def _clean(markdown: str, problems: list[tuple[str, str]], prefix: str) -> str:
     return line[len(prefix):].strip(" ,;–-") if line else ""
 
 
+# A készségcsoport címe szerkezet, nem tény: csak ebből a listából lehet (ékezet nélkül, kisbetűvel).
+SKILL_GROUPS = {
+    "programozas", "programozasi nyelvek", "programnyelvek", "keretrendszerek", "webfejlesztes", "adatbazisok",
+    "verziokezeles", "fejlesztoi eszkozok", "eszkozok", "szoftverek", "programok", "irodai szoftverek",
+    "irodai programok", "tervezes", "tervezoi eszkozok", "gepek", "jogositvanyok", "jogositvany",
+    "engedelyek", "szakmai ismeretek", "egyeb",
+}
+
+
+def user_languages(floor: CvData) -> list[CvItem]:
+    """A nyelvek a felhasználó nyelvi válaszából, nyelvenként, a saját szavaival („angol középfokú
+    nyelvvizsga, német alapfok” → Angol – középfokú nyelvvizsga; Német – alapfok). A KER-szintet a
+    rögzített táblázat teszi mellé (add_exam_levels), nem a modell – élesben „Középfokú” lett a B2-ből,
+    és a német kimaradt."""
+    items: list[CvItem] = []
+    for item in floor.languages:
+        text = " ".join(p for p in (item.title, item.level) if p)
+        starts = [m for m in ci._WORD.finditer(text) if ci._language_of(m.group())]
+        for match, after in zip(starts, starts[1:] + [None]):
+            level = text[match.end(): after.start() if after else len(text)].strip(" ,;.–-")
+            level = re.sub(r"^(nyelv|nyelvből|nyelven)\b\s*", "", level, flags=re.I)
+            items.append(CvItem(title=match.group()[:1].upper() + match.group()[1:], level=level, src=item.src))
+    return items
+
+
 def verify(data: CvData, user_messages: list[str]) -> tuple[CvData, list[tuple[str, str]]]:
     """Mezőnkénti tényvédelem: ami nem a felhasználótól jön, kiesik – csak az a mező, felsoroláspont vagy
     tagmondat, a tétel többi része marad. (ellenőrzött adat, kivett elemek)"""
@@ -263,6 +288,9 @@ def verify(data: CvData, user_messages: list[str]) -> tuple[CvData, list[tuple[s
         setattr(out, name, kept)
     skills = []
     for item in out.skills:
+        if item.title.strip() and ci._plain(item.title.strip(" :")) not in SKILL_GROUPS:
+            found.append(("word", item.title))  # „Gépészmérnöki alapismertető:”, „Irodái késznevek:” (élesben)
+            item.title = ""
         claims = [w for w in ci._WORD.findall(item.title) if any(ci._plain(w).startswith(r) for r in ci.CLAIM_ROOTS)]
         if claims and not all(ci._Said(sources.all).has_root(next(r for r in ci.CLAIM_ROOTS if ci._plain(w).startswith(r))) for w in claims):
             found.append(("claim", item.title))

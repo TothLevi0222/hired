@@ -73,6 +73,8 @@ def test_defects_found_in_the_last_live_run():
     # a Lidl-cím 2020-at mond, a pont 2019-et; az Optitech-pontban a DataSoft időszaka áll
     assert found["conflicts"] == ["Raktáros – Lidl (2020–2021)", "Vezető fejlesztő – Optitech Kft (2018–jelenleg)"]
     assert {"Fejlesztő – DataSoft Zrt (2012–2018)", "Vezető fejlesztő – Optitech Kft (2018–jelenleg)"} <= set(found["mixed"])
+    assert cv_eval.defects("## Készségek\n- Irodái késznevek: Excel, Word\n- Jogosítványok: B kategória\n", "")["raw"] == [
+        "- Irodái késznevek: Excel, Word"]  # a kitalált csoportcím is hiba (fix-live-1)
     clean = "# Balogh Nóra\nnora.balogh@example.com · +36 70 777 8899\n\n## Munkatapasztalat\n### Raktáros – Lidl (2019–2021)\n- Áruátvétel\n"
     assert cv_eval.defects(clean, typed) == {k: [] for k in cv_eval.DEFECT_KINDS}
 

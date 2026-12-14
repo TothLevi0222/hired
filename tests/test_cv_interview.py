@@ -628,3 +628,15 @@ def test_closing_answer_goes_to_its_topic():
     )
     md = cv_interviewer.assemble_cv(messages)
     assert "angol B2" in md.split("## Nyelvek", 1)[-1] and "## Projektek" not in md
+
+
+def test_goal_from_a_multi_topic_answer_and_loop_closes_when_nothing_is_missing(monkeypatch):
+    # fix-live-1 tobb_tema: a cél az első válaszban volt, és 30 kör „nincs több” után sem zárult le
+    assert cv_interviewer.goal_clause(["szoke eva vagyok, szeged, eva.szoke@example.com, frontend allast keresek"]) == \
+        "Frontend allast keresek."
+    messages = _conv(("bot", "Van még valami?", "keszsegek"), ("user", "nincs több", ""),
+                     ("bot", "Van még valami?", "keszsegek"), ("user", "nincs több", ""))
+    turn = CvChatTurn(reply="Van még valami?", topic="keszsegek", cv_markdown="# X", done=False)
+    monkeypatch.setattr(cv_interviewer, "missing_topics", lambda *_a: [])  # minden téma megvan
+    cv_interviewer._break_loop(turn, messages)
+    assert turn.done and turn.topic == "kesz"

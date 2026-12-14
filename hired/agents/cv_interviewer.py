@@ -1377,6 +1377,9 @@ async def chat_turn(
         # hagyta a mezőket), az mondatonként, a saját szavaival kerül be – így elmondott tény nem veszhet el.
         floor = cvd.tidy(cvd.parse(assemble_cv(floor_messages(messages))))
         data, _floor_problems = cvd.verify(cvd.fill_missing_facts(data, floor), user_messages)
+        data.languages = cvd.user_languages(floor) or data.languages
+        if not data.summary.strip():  # „szoke eva vagyok, …, frontend allast keresek” – a cél egy másik válaszban
+            data.summary = goal_clause(user_messages)
         # bármelyik válaszban megadott elérhetőség („szoke eva vagyok, szeged, eva@…”) is bekerül, ha hiányzik
         data = cvd.merge(cvd.CvData(contacts=list(contact_tokens(user_messages).values())), data)
     turn = CvChatTurn(
@@ -1407,6 +1410,19 @@ async def chat_turn(
         notes.append(await proofread_cv(llm, turn, timeout=min(PROOFREAD_TIMEOUT, max(5.0, deadline - loop.time()))))
     exact_contacts(turn, user_messages)
     return turn, " ".join(note for note in notes if note)
+
+
+_GOAL = re.compile(r"[^,.;!?\n]*\b(?:keresek|szeretnék lenni|szeretnék dolgozni|pályázom)\b[^,.;!?\n]*", re.I)
+
+
+def goal_clause(user_messages: list[str]) -> str:
+    """A célpozíció a felhasználó saját tagmondatával, ha bármelyik válaszában elmondta."""
+    for text in user_messages:
+        match = _GOAL.search(text)
+        if match and len(match.group().split()) >= 2:
+            clause = match.group().strip()
+            return clause[:1].upper() + clause[1:] + "."
+    return ""
 
 
 def exact_contacts(turn: CvChatTurn, user_messages: list[str]) -> None:
@@ -1487,6 +1503,8 @@ def _break_loop(turn: CvChatTurn, messages: list[CvChatMessage]) -> None:
     if missing:
         turn.topic = missing[0]
         turn.reply = next(question for topic, _h, question in TOPICS if topic == missing[0])
+    else:  # minden téma megvan, és nincs több mondanivaló: lezárunk (élesben 30 körig kérdezett tovább)
+        turn.done, turn.topic, turn.reply = True, DONE, FINISHED
 
 
 def _close(turn: CvChatTurn, messages: list[CvChatMessage]) -> None:
