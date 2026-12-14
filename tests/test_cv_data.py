@@ -380,3 +380,18 @@ def test_languages_come_from_the_users_answer_with_table_level():
     assert [(i.title, i.level) for i in langs] == [("Angol", "középfokú nyelvvizsga"), ("Német", "alapfok")]
     md = cv_data.render(CvData(languages=langs))
     assert "Angol – középfokú nyelvvizsga (B2)" in md and "Német – alapfok" in md
+
+
+def test_review_findings_languages_owner_and_own_skill_group():
+    # kódátnézés (HIRED – dokumentáló): ezek az esetek elrontották a b82ad72 / 46b184e változatot
+    shared = cv_data.parse("## Nyelvek\n- angolul és németül beszélek, mindkettőt középfokon\n")
+    assert cv_data.user_languages(shared) == []  # a modellé marad
+    native = cv_data.user_languages(cv_data.parse("## Nyelvek\n- anyanyelvem magyar, angol B2\n"))
+    assert [(i.title, i.level) for i in native] == [("Magyar", "anyanyelvem"), ("Angol", "B2")]
+    floor = CvData(education=[CvItem(title="Szegedi Radnóti Miklós Gimnázium 2014–2018")])
+    data = CvData(education=[CvItem(title="BSc", org="Szegedi Tudományegyetem", start="2018", end="2022")])
+    out = cv_data.fill_missing_facts(data, floor)
+    assert out.education[0].bullets == [] and out.education[1].title == "Szegedi Radnóti Miklós Gimnázium 2014–2018"
+    own = CvData(skills=[CvItem(title="Informatikai ismeretek", bullets=["Excel", "Word"])])
+    kept, problems = cv_data.verify(own, ["informatikai ismeretek: Excel, Word"])
+    assert kept.skills[0].title == "Informatikai ismeretek" and not problems

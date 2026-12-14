@@ -229,11 +229,19 @@ def user_languages(floor: CvData) -> list[CvItem]:
     for item in floor.languages:
         text = " ".join(p for p in (item.title, item.level) if p)
         starts = [m for m in ci._WORD.finditer(text) if ci._language_of(m.group())]
-        for match, after in zip(starts, starts[1:] + [None]):
+        for number, (match, after) in enumerate(zip(starts, starts[1:] + [None])):
             level = text[match.end(): after.start() if after else len(text)].strip(" ,;.–-")
             level = re.sub(r"^(nyelv|nyelvből|nyelven)\b\s*", "", level, flags=re.I)
+            before = text[:match.start()].strip(" ,;.–-") if number == 0 else ""
+            if _LEVEL.search(before) and not _LEVEL.search(level):  # „anyanyelvem magyar”
+                level = before
             items.append(CvItem(title=match.group()[:1].upper() + match.group()[1:], level=level, src=item.src))
-    return items
+    # csak ha minden szint tartalmas; különben („angolul és németül beszélek, mindkettőt középfokon”) a modellé marad
+    return items if items and all(_LEVEL.search(i.level) and len(i.level) <= 40 for i in items) else []
+
+
+_LEVEL = re.compile(r"\b[ABC][12]\b|alapf|középf|kozepf|felsőf|felsof|anyanyelv|nyelvvizsg|kezdő|kezdo|haladó|"
+                    r"halado|folyékony|folyekony|társalgási|tarsalgasi|beszélgetés|beszelgetes|alapszint", re.I)
 
 
 def verify(data: CvData, user_messages: list[str]) -> tuple[CvData, list[tuple[str, str]]]:
@@ -288,7 +296,8 @@ def verify(data: CvData, user_messages: list[str]) -> tuple[CvData, list[tuple[s
         setattr(out, name, kept)
     skills = []
     for item in out.skills:
-        if item.title.strip() and ci._plain(item.title.strip(" :")) not in SKILL_GROUPS:
+        said_title = all(ci._Said(sources.all).has(w) for w in ci._WORD.findall(item.title))
+        if item.title.strip() and ci._plain(item.title.strip(" :")) not in SKILL_GROUPS and not said_title:
             found.append(("word", item.title))  # „Gépészmérnöki alapismertető:”, „Irodái késznevek:” (élesben)
             item.title = ""
         claims = [w for w in ci._WORD.findall(item.title) if any(ci._plain(w).startswith(r) for r in ci.CLAIM_ROOTS)]
@@ -437,8 +446,10 @@ def fill_missing_facts(data: CvData, floor: CvData) -> CvData:
                 if sentence and _missing(sentence, have):
                     # a már meglévő tétel cégét említő mondat annak pontja lesz (időszak nélkül: azt a cím mondja)
                     plain = ci._plain(sentence)
-                    owner = next((i for i in getattr(out, name) if i.org.strip()
-                                  and len(key := ci._plain((ci._WORD.findall(i.org) or [""])[0])[:5]) >= 3 and key in plain), None)
+                    # a teljes cégnév kell („Szegedi Tudományegyetem” ≠ „Szegedi Radnóti Miklós Gimnázium”);
+                    # a vessző utáni hely („Lidl, Győr”) nem; a toldalék belefér („lidlnel” ⊃ „lidl”)
+                    owner = next((i for i in getattr(out, name) if len(key := ci._plain(i.org.split(",")[0]).strip()) >= 3
+                                  and key in plain), None)
                     if owner is not None:
                         bullet = _RANGE.sub(" ", sentence).strip(" ,;")
                         owner.bullets.append(bullet[:1].upper() + bullet[1:])

@@ -640,3 +640,12 @@ def test_goal_from_a_multi_topic_answer_and_loop_closes_when_nothing_is_missing(
     monkeypatch.setattr(cv_interviewer, "missing_topics", lambda *_a: [])  # minden téma megvan
     cv_interviewer._break_loop(turn, messages)
     assert turn.done and turn.topic == "kesz"
+
+
+def test_repeated_closing_question_uses_its_own_answer():
+    # kódátnézés: azonos szövegű lezáró kérdésnél a második kör is az első választ nézte
+    gate = "Mielőtt lezárom: ezekről még nem írtál – projektek, nyelvek. Ha szeretnéd, írd meg most őket."
+    messages = _conv(("bot", gate, "kesz"), ("user", "Sudoku-megoldó Pythonban", ""),
+                     ("bot", gate, "kesz"), ("user", "angol B2", ""))
+    answers = cv_interviewer.answered_topics(messages)
+    assert "angol B2" in answers.get("nyelvek", []) and "Sudoku-megoldó Pythonban" in answers.get("projektek", [])

@@ -902,7 +902,7 @@ def answered_topics(messages: list[CvChatMessage]) -> dict[str, list[str]]:
     """Téma → a felhasználó válaszai (minden válasz az előtte álló bot-kérdés témájához tartozik)."""
     answers: dict[str, list[str]] = {}
     topic = TOPIC_IDS[0]
-    for message in messages:
+    for index, message in enumerate(messages):
         if message.role == "bot":
             topic = message.topic or topic
             if topic == DONE and message.text.startswith("Mielőtt lezárom"):
@@ -910,7 +910,7 @@ def answered_topics(messages: list[CvChatMessage]) -> dict[str, list[str]]:
                 listed = message.text.split("–", 1)[-1]
                 topic = min((t for t, label in TOPIC_LABELS.items() if label in listed),
                             key=lambda t: listed.index(TOPIC_LABELS[t]), default=topic)
-                answer = next((m.text for m in messages[messages.index(message) + 1:] if m.role == "user"), "")
+                answer = next((m.text for m in messages[index + 1:] if m.role == "user"), "")
                 if TOPIC_LABELS["nyelvek"] in listed and any(_language_of(w) for w in _WORD.findall(answer)):
                     topic = "nyelvek"  # „angol B2” a nyelvekhez, akkor is, ha elöl a projektek álltak
         elif message.text.strip():
